@@ -1,7 +1,9 @@
 .DS_Store
 .idea
 .build
-*.vscode
+*.vscode2
+.agents/
+.kiro/
 
 # mkdocs documentation
 /site
