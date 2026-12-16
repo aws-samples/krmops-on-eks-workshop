@@ -12,6 +12,27 @@
 
 ---
 
+## Contents
+- KRO Version Compatibility [DECIDED — version-adaptable]
+- RGD Top-Level Structure
+- Schema Marker Syntax (SimpleSchema)
+- CEL Expressions
+- `readyWhen` — Reconciliation Gate
+- Conditional Creation [DECIDED — prefer `includeWhen` over `omit()`]
+- `forEach` — Collections (Resource Iteration) [DECIDED — stable in v0.9.2]
+- Referencing Existing Resources with `externalRef` [DECIDED — supported primitive]
+- Dependency Graph
+- Reserved Resource IDs and CEL Bindings
+- Status Synthesis
+- Type Inference Rules (for converters)
+- Common Pitfalls and Anti-Patterns
+- YAML Quoting Rules for RGD Generation
+- CORE 3 Reconciliation Summary
+
+Key subsections: § Breaking a reference cycle (under Dependency Graph), § Referencing an `includeWhen`-gated resource (under Conditional Creation), § YAML Quoting Rules → Rule 2 (the one quoting rule).
+
+---
+
 ## KRO Version Compatibility [DECIDED — version-adaptable]
 
 **Decision (Authority_Doc #7):** be **version-adaptable**. Read the installed kro
@@ -42,16 +63,25 @@ to emit.
 
 ### Required header comment on every generated RGD [DECIDED — Req 11.1]
 
-Every generated RGD MUST carry a header comment naming the targeted kro version, and
-MUST add a verification note where the emitted primitive's syntax varies between
-versions (Req 11.4):
+Every generated RGD MUST carry the one-line header naming the targeted kro version; it counts
+toward the 10% comment budget (`authoring-contract.json` → `rgd_template_rules.comment_budget`):
 
 ```yaml
 # Generated for kro kro.run/v1alpha1 (target controller image: kro 0.9.2)
-# VERIFY against your installed kro version: forEach binding form, omit() feature gate.
-# Detect with: kubectl get deployment -n kro kro-controller-manager \
-#   -o jsonpath='{.spec.template.spec.containers[*].image}'
 ```
+
+Add the verification note (Req 11.4) ONLY when the RGD emits a primitive whose syntax varies
+between versions (`forEach`, `omit()`, `externalRef` selectors). On files of ~2.5 KB or more it
+follows the header line:
+
+```yaml
+# VERIFY against your installed kro version: forEach binding form, omit() feature gate.
+# Detect with: kubectl get deployment -n kro kro-controller-manager -o jsonpath='{.spec.template.spec.containers[*].image}'
+```
+
+On smaller files put the same note in the `rekoncile.io/tf-attributes` annotation of the
+template that uses the primitive and in MIGRATION-NOTES §8 (the three-line header measured
+12.5–15.4% on 1.8–2.3 KB RGDs; the single line 3.5–4.5%).
 
 ---
 
@@ -158,8 +188,21 @@ Spec fields use a single-line marker grammar:
 | nested object          | omit type, indent fields under the key  |
 | custom type            | defined under `schema.types:` (below)   |
 
-Quote the type when it contains brackets or special characters: `"[]string"`,
-`"map[string]string"`.
+Quoting a type token on its own (`"[]string"`) is correct only when there are **no markers**.
+With markers, use ONE outer quote pair around the whole value and a bare type token; escape
+inner quotes:
+
+```yaml
+# ✅ list type with markers — one outer pair, bare type token
+availabilityZones: "[]string | default=[\"a\",\"b\"] description=\"AZs for subnets\""
+# ✅ no markers — quoting the type token alone is fine
+hosts: "[]string"
+# ❌ type token quoted inside an outer pair — decodes to a value starting with a literal quote
+availabilityZones: '"[]string" | default=["a","b"]'
+# ❌ unquoted value starting with `[` — YAML parses it as a flow sequence and fails
+availabilityZones: []string | default=["a","b"]
+```
+validate-all reports a decoded `schema.spec` value that starts with a quote character as an error.
 
 ### Markers
 
@@ -404,6 +447,16 @@ countInt: ${int(schema.spec.count)}
 
 To emit a literal `${VAR}` (e.g. for a shell command), escape with `${"${VAR}"}`.
 
+### CEL environment (version-dependent)
+kro's main-branch CEL environment enables `ext.TwoVarComprehensions`, `ext.Lists`,
+`ext.Strings`, `ext.Bindings`, `cel.OptionalTypes`, `ext.Encoders` and the Kubernetes CEL
+libraries (`url()`, regex, quantity, `ip()`, `cidr()`, `semver()`)
+[cite: https://raw.githubusercontent.com/kubernetes-sigs/kro/main/pkg/cel/environment.go].
+Which of these the installed kro has depends on its version: add a one-line `# VERIFY` comment
+wherever a construct relies on them, and never state that a construct fails in kro unless a kro
+error message shows it. HCL function translations: `references/kro/creation/hcl-to-rgd.md`
+§ HCL function → CEL.
+
 ---
 
 ## `readyWhen` — Reconciliation Gate
@@ -504,15 +557,49 @@ includeWhen:
 default**. Without the gate it fails at admission with an error that does not point at
 the cause.
 
-When `omit()` is genuinely required, emit the inline gate note:
+When `omit()` is genuinely required, emit the inline gate note (on files under ~2 KB put it in
+MIGRATION-NOTES §8 instead; the RGD version header already names the gate —
+`authoring-contract.json` → `comment_budget.small_files`):
 
 ```yaml
 # Requires kro --feature-gates=CELOmitFunction=true (verify with cluster operator)
 tls: ${schema.spec.tls.enabled ? [{"secretName": schema.spec.tls.secretName}] : omit()}
 ```
 
-Also record the feature-gate requirement in `kro/README.md`. If the conditional is at
+Also record the feature-gate requirement in MIGRATION-NOTES §8. If the conditional is at
 the level of a whole resource, use `includeWhen` instead — no feature gate needed.
+
+### Referencing an `includeWhen`-gated resource
+kro's docs state: "When a resource is skipped (due to `includeWhen` conditions), **all resources
+that depend on it are also skipped**."
+[cite: https://raw.githubusercontent.com/kubernetes-sigs/kro/main/website/versioned_docs/version-0.10.0/docs/concepts/reconciliation/01-conditional-creation.md]
+Treat ANY reference to a gated id as creating that dependency — including one inside a ternary
+branch that is not selected or behind an optional `.?` access. Whether kro's dependency
+inference is branch-aware is not documented and was not tested here; do not assume it is.
+
+```yaml
+# Risk: routeTable must exist even when NAT is disabled, but it references the gated natGateway,
+# so it may be skipped together with it when enableNat is false
+- id: routeTable
+  template:
+    spec:
+      routes: "${schema.spec.enableNat ? [{\"destinationCIDRBlock\": \"0.0.0.0/0\", \"natGatewayID\": natGateway.status.natGatewayID}] : []}"
+```
+
+**Decision rule for every `GATED-REF:` line from validate-all §10b** (none of it tested on a
+live kro; assumes kro is not branch-aware, as the quoted docs suggest):
+1. Prefer removing the reference: derive the value from `schema.spec` (a name-deterministic
+   ARN/URL, see § Breaking a reference cycle, or a plain string input with an empty default), or,
+   when the referrer only matters while the gate is true, gate the referrer with the same
+   `includeWhen`.
+2. When a consolidation rule forces an ungated referrer (a NAT route that must live inside
+   `RouteTable.spec.routes`, never a separate CR), keep the ternary reference shown above, accept
+   `GATED-REF:` as a warning, and list it under decisions.json `needs_attention` and
+   MIGRATION-NOTES §8 as untested kro behaviour (the private route table may be skipped while
+   NAT is disabled).
+3. Splitting the dependent part into its own gated resource (a second RouteTable gated like the
+   NAT gateway) is a further option where no consolidation rule forbids it.
+§10b's exit code ignores `GATED-REF:`; only `UNKNOWN-ID:` and `CYCLE:` fail.
 
 ---
 
@@ -734,9 +821,80 @@ kro automatically infers dependencies from CEL expressions — you never declare
 
 - `${configmap.data.KEY}` referenced in a Deployment → the Deployment depends on the
   ConfigMap.
+- kro infers ordering only from references. When a template needs a sibling's identifier
+  (name, subnet group, SG id, role name/ARN), reference the sibling
+  (`dbSubnetGroupName: ${dbSubnetGroup.spec.name}`) instead of recomputing the same literal
+  string; a recomputed literal creates no edge. Sibling status references in template spec
+  fields are expected; only `readyWhen` is limited to the resource's own id.
 - kro builds a DAG and computes topological order. Creation follows topological order;
   deletion follows reverse order.
-- Circular dependencies are rejected at RGD creation time.
+- kro's docs state that a cycle fails RGD static validation with
+  `Error: circular dependency detected: serviceA → serviceB → serviceA` [cite: https://kro.run/docs/concepts/rgd/static-type-checking/].
+  Not observed on a live kro here.
+
+### Breaking a reference cycle (Terraform resolves it, kro would not)
+Terraform resolves some mutual or self references that would be cycles in a kro DAG (rejected
+per the kro docs cited above): an SQS queue's `redrivePolicy` → DLQ ARN while the DLQ's
+`redriveAllowPolicy` → queue ARN; a Topic/Bucket/Queue policy that needs its own ARN; a
+`*_policy` child folded into its parent CR. Find them with `references/validate-all.md` §10
+(discovery: it keeps reporting the Terraform-level cycle after you break it) and confirm the
+RGD is acyclic with §10b. Default rule (an assumption, not tested on a live kro):
+
+1. Keep sibling references everywhere else (the rule above).
+2. For each cycle, build exactly ONE side's ARN from `schema.spec` parts with `.format()`,
+   choosing a side whose ARN is name-deterministic: SQS and SNS ARNs are
+   `arn:<partition>:<service>:<region>:<account>:<name>`; an S3 bucket ARN is
+   `arn:aws:s3:::<bucket>` and needs neither region nor account. When several cycles share an
+   edge, break the shared edge once. A self-reference (a policy naming its own resource's ARN)
+   uses the same deterministic build. Quote the value per § YAML Quoting Rules:
+   ```yaml
+   # DLQ side (Create_Path): queue ARN built from schema.spec instead of ${queue.status.queueARN}
+   redriveAllowPolicy: "${'{\"redrivePermission\":\"byQueue\",\"sourceQueueArns\":[\"%s\"]}'.format([\"arn:aws:sqs:%s:%s:%s-orders\".format([schema.spec.region, schema.spec.accountId, schema.spec.appName])])}"
+   ```
+   The `region`/`accountId` schema fields this needs are allowed only for cycle-break ARNs (an
+   exception to one-field-per-Terraform-variable): give each a `description=` saying so and list
+   it under Needs Attention.
+3. Record it in decisions.json `needs_attention` (the computed ARN can drift from the real one,
+   e.g. a non-`aws` partition) and list each remaining cycle in MIGRATION-NOTES §1.
+
+**Further cycle shapes** (each seen in one or more stacks; validated by §10b only, none on a
+live kro):
+- **Adopt_Path:** if the cycle runs only through non-required consolidated fields (tags,
+  inline policies, rules ACK backfills), omit those fields
+  (`authoring-contract.json` → `rgd_template_rules.omission_is_not_destructive`), record the
+  omission (`"omitted": true` in `consolidated_into_parent`), and use `.format()` only if a cycle
+  remains.
+- **More than two nodes:** §10's or §10b's `CYCLE:` line — not README prose — defines the set.
+  Choose one name-deterministic node and make every edge INTO it computed from `schema.spec`,
+  then re-run §10b until no `CYCLE:` line remains.
+- **Self-reference through an opaque ID** (a KMS key policy naming its own key id/ARN): omit the
+  field, never invent a key id and never widen the policy to `"*"`; list the gap under Needs
+  Attention and MIGRATION-NOTES §6.
+- **A name-deterministic value with no Terraform variable** (an immutable derived name, the
+  account id in an ARN): a required `schema.spec` field whose `description=` says why, flagged
+  under Needs Attention.
+- **Across RGDs:** re-apply the same one-sided cut in the root composing RGD as well as in the
+  children (`references/rgd-contracts.md` §8g).
+
+**Cycles through AWS-assigned opaque IDs** (subnet, route table, NAT gateway, security group
+IDs) cannot be rebuilt from names. First trace the cycle per `forEach` member: many exist only at
+collection level (member A of one collection → member B of another, never back to A) and are not
+cycles once the resources are written per member. If a real cycle remains, flag it under Needs
+Attention and MIGRATION-NOTES §1; options (all untested on a live kro, none forbidden): split the
+two sides across two RGDs wired by a cross-RGD `schema.spec` input
+(`references/rgd-contracts.md` §8b), or expose the ID as a `schema.spec` input filled after the
+first apply. A third option, only where the CRD confirms a `*Ref` field for that ID (e.g.
+`vpcRef`, `subnetRefs`, `routeTableRefs`): set the ACK reference's `from.name` to the sibling CR
+name computed from `schema.spec` (`"${schema.spec.appName}-route-table"`) instead of reading the
+sibling's status, so kro sees no edge and the ACK controller resolves the ID. It passed §10b in
+one stack and is untested on a live cluster — flag it. Pick one only with the operator.
+
+**Cross-RGD edges to a Terraform-retained producer** (a Class A VPC or cluster, or a resource
+left in Terraform): the consumer RGD takes a `schema.spec` input and instance.yaml holds the
+tfstate literal; there is no producer instance to read status from.
+
+Alternatives such as tolerating a second reconcile or attaching the policy in a separate step
+were not tried; they are not forbidden.
 
 View the computed order:
 
@@ -791,8 +949,15 @@ Rules:
 - Always use `?` and `.orValue(...)` for fields that may not exist at first reconcile.
 - Use mixed-text interpolation and wrap non-string values in `string()` (see the CEL
   string-interpolation decision above).
-- Do **not** reference `schema.spec.*` in status — it is a no-op (status would just echo
-  the input). Reference **resource** state instead.
+- Do **not** make a status field a verbatim echo of one `schema.spec.*` input — it adds
+  nothing (a Terraform output that only echoes a variable is out of scope; say so). Reference
+  **resource** state instead. Exception: when no sibling status carries the value (e.g. the
+  owning Kind's spec was omitted offline), a status that composes `schema.spec` fields and
+  literals exactly as Terraform's output derives it (`"${schema.spec.project}-${schema.spec.env}-ledger"`)
+  is allowed; flag it under Needs Attention (live acceptance untested).
+- A Terraform variable that feeds no writable field (its target was omitted offline) stays a
+  schema input marked unused in its `description=` and is listed in MIGRATION-NOTES §6; it is
+  not silently removed.
 - kro infers status field types from the CEL expressions automatically; they are
   validated at RGD creation time, not runtime.
 
@@ -843,8 +1008,8 @@ field for user review in the relevant README/output summary.
    targets. Always emit the header comment (see Version Compatibility).
 8. **Unquoted CEL expressions or SimpleSchema markers** → `kubectl apply` fails with
    `mapping values are not allowed in this context` or similar YAML parse errors. All
-   `${...}` values and `string | marker` fields MUST be double-quoted. See the YAML
-   Quoting Rules section below.
+   `${...}` values and `string | marker` fields MUST be quoted (double quotes by default; a
+   single-quoted outer scalar for JSON text). See the YAML Quoting Rules section below.
 
 ---
 
@@ -852,30 +1017,58 @@ field for user review in the relevant README/output summary.
 
 KRO's CRD stores CEL expressions and SimpleSchema markers as **opaque strings**, but
 `kubectl apply` runs the YAML through a standard parser first. Any value containing
-`${}`, `|`, or unbalanced quotes **must** be double-quoted in the YAML output, or the
-apply will fail with cryptic parsing errors.
+`${}`, `|`, or unbalanced quotes **must** be quoted in the YAML output (double quotes by
+default; Rule 2), or the apply will fail with cryptic parsing errors.
 
-### Rule 1: SimpleSchema markers — always quote
+### Rule 1: SimpleSchema markers — quote by default
 
-The `|` (pipe) character is a YAML block-scalar indicator. Any schema field that uses
-SimpleSchema marker syntax MUST be wrapped in double quotes:
+A `description=` text containing `: ` breaks an unquoted marker — quote the whole marker:
+`vpcID: "string | required=true description=\"from network: .status.vpcID\""`.
+
+A `|` in the middle of a plain scalar is not a block-scalar indicator, so
+`name: string | required=true` parses (checked with PyYAML). Quoting is REQUIRED when the value
+starts with `[`, `{`, `"`, `'`, `|`, `>` or contains `: ` / ` #` (list/map types, quoted
+defaults at the start). Double-quoting every marker value is always safe and keeps generated
+files uniform:
 
 ```yaml
-# ❌ BREAKS — YAML sees `|` as block scalar start
+# parses, but unquoted values break as soon as the type starts with `[`
 spec:
   name: string | required=true
 
-# ✅ WORKS
+# ✅ preferred — uniform double quotes
 spec:
   name: "string | required=true"
   replicas: "integer | default=3 minimum=1"
   namespace: "string | default=default"
 ```
 
-### Rule 2: CEL expressions — always quote
+### Rule 2: CEL expressions — always quote (the one quoting rule)
 
-Any value containing `${...}` must be double-quoted. This applies everywhere: `status`,
-`readyWhen`, `includeWhen`, and all `template` fields:
+Every value containing `${...}` is quoted — `status`, `readyWhen`, `includeWhen`, all `template`
+fields in `rgd.yaml`, **and every `${...}` value in `resources/*.yaml`** (unquoted CEL
+object/list literals there caused YAML parse errors). Two forms, both validated offline only
+(neither verified on a live kro):
+
+- **Default — double-quoted scalar, inner `"` escaped as `\"`.** Use it for every value.
+- **Allowed for JSON-text values with embedded `${...}`** (`adoption-fields`, policy and
+  redrive JSON strings) — a single-quoted outer scalar: CEL string literals inside keep bare
+  `"`, and only a literal `'` is doubled (`''`). See Rule 3.
+
+Sibling files may mix the two forms. A narrower quoting rule from elsewhere does not override
+this one; a value with `${...}` is never left unquoted. Inside a double-quoted outer scalar,
+compound CEL (ternaries, `.format()` templates) is easier with single-quoted CEL string
+literals: `name: "${schema.spec.env == 'prod' ? 'main' : 'dev-' + schema.spec.env}"`. To embed an
+apostrophe in a single-quoted YAML scalar, double it (`'it''s'`) — never a backslash and never the
+shell idiom `'\''`, which is invalid YAML.
+
+```yaml
+# ❌ BREAKS (resources/*.yaml or rgd.yaml)
+tags: ${[{"key": "env", "value": schema.spec.env}]}
+# ✅ WORKS
+tags: "${[{\"key\": \"env\", \"value\": schema.spec.env}]}"
+```
+
 
 ```yaml
 # ❌ BREAKS
@@ -903,14 +1096,21 @@ metadata:
   name: "${schema.spec.name}-bucket"
 ```
 
-### Rule 3: Nested JSON in CEL — escape inner quotes
+### Rule 3: Nested JSON in CEL — the single-quoted scalar is allowed
 
-When CEL builds a JSON string (common for `adoption-fields` annotations), inner
-double-quotes must be backslash-escaped because the outer value is already in YAML
-double-quotes:
+For `adoption-fields` and other JSON-text values, a single-quoted YAML scalar holding the JSON,
+with `${...}` interpolations inside it, needs no escaping (same as `references/rgd-contracts.md`
+§1; offline-validated, like the double-quoted default):
 
 ```yaml
-# ✅ Building adoption-fields JSON via CEL string concatenation
+services.k8s.aws/adoption-fields: '{"dbInstanceIdentifier":"${schema.spec.dbIdentifier}"}'
+```
+
+**Double-quoted alternative (untested here):** build the JSON in a YAML double-quoted string,
+where inner double-quotes must be backslash-escaped:
+
+```yaml
+# Alternative — building adoption-fields JSON via CEL string concatenation
 services.k8s.aws/adoption-fields: "${\"{\\\"name\\\": \\\"\" + schema.spec.name + \"-\" + schema.spec.accountId + \"\\\"}\"}"
 ```
 
@@ -1005,7 +1205,8 @@ includeWhen:
 | Content type | Needs quoting? | Example |
 |---|---|---|
 | SimpleSchema markers (`\|`) | ✅ Always | `"string \| required=true"` |
-| CEL expressions (`${...}`) | ✅ Always | `"${schema.spec.name}-app"` |
+| CEL expressions (`${...}`) | ✅ Always (double quotes by default) | `"${schema.spec.name}-app"` |
+| JSON text with embedded `${...}` | ✅ Single-quoted outer scalar allowed (bare inner `"`, `'` doubled) | `'{"arn":"${schema.spec.policyARN}"}'` |
 | CEL with inner quotes | ✅ + escape inner `"` | `"${...orValue(\"\")}"` |
 | CEL building JSON strings | ✅ + double-escape | `"${\"{\\\"key\\\": ...\"}"` |
 | Block scalar multiline | ❌ No (use `\|`) | `policyDocument: \|` |

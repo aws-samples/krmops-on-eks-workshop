@@ -71,7 +71,7 @@ Each entry in `resources` represents one tracked resource or data source.
 | Field | Type | Purpose | Skill Usage |
 |-------|------|---------|-------------|
 | `module` | string (optional) | Module path (e.g., `module.my_app`) | Grouping — one module = one RGD |
-| `mode` | string | `"managed"` or `"data"` | **Filter: only process `managed`** |
+| `mode` | string | `"managed"` or `"data"` | **`resources[]` holds `managed` only; `data` entries go to `data_resources[]` (address only) for the coverage diff** (`validate-all.md` §9) |
 | `type` | string | TF resource type (e.g., `aws_s3_bucket`) | Map to ACK Kind via `ack/aws-to-ack-mappings.md` |
 | `name` | string | Resource name in TF config | Used for CR naming |
 | `provider` | string | Provider reference | Confirms AWS provider |
@@ -179,7 +179,7 @@ Each entry in `resources` represents one tracked resource or data source.
 **Format:** `[module_path.]<type>.<name>`
 
 **How to use for KRO ordering:**
-1. Filter to only `managed` resources (skip `data.*` dependencies)
+1. Keep `managed` resources as nodes; follow a `data.*` dependency through to the managed resources the data source reads (A → `data.X` → B means A depends on B; `validate-all.md` §10 collapses these hops)
 2. Build a DAG: if resource A lists resource B in dependencies, B must be created/adopted before A
 3. Resources with no managed dependencies → first in RGD
 4. Resources with dependencies → express the ordering by interpolating the dependency's status (`${dependency.status.*}`) into a template field of the dependent resource. kro infers the edge from that CEL reference. Do NOT put the dependency in `readyWhen` — `readyWhen` may reference ONLY the resource's own `id`, and kro rejects cross-resource `readyWhen`.
@@ -208,7 +208,7 @@ Resources without a `module` field are in the root module.
 ```
 1. Read JSON file
 2. For each resource in resources[]:
-   a. Skip if mode != "managed"
+   a. If mode == "data": record its address in data_resources[] (coverage only) and continue
    b. Skip if type starts with non-AWS prefix (rare)
    c. Group by module field
    d. Extract: type, name, attributes (ARN/ID/name/region/tags/policies), dependencies

@@ -11,6 +11,8 @@
 >   CEL expressions, `readyWhen`, `forEach`, reserved IDs, version compatibility
 > - [Terraform HCL Schema (Phase 1 parsing)](../../tf-hcl-schema.md) — `.tf` block
 >   extraction, type definitions, reference forms, dependency detection
+> - [RGD contracts](../../rgd-contracts.md) — required create RGD/instance shape, immutable
+>   identifier rule, traceability labels
 
 ---
 
@@ -97,7 +99,11 @@ status:
 | `<type>.<name>.<attribute>` | `${<resourceId>.status.<mappedField>}` |
 
 - Always use `?` and `.orValue(...)` for fields that may not exist at first reconcile.
-- Preserve `description` from the output block as a YAML comment.
+- Preserve `description` from the output block as a YAML comment, within the comment budget
+  (`authoring-contract.json` → `comment_budget`); drop it when the budget is tight.
+- An output that only echoes one variable is out of scope (say so in MIGRATION-NOTES §6); a
+  composed output with no sibling status to read follows the exception in
+  `references/kro/rgd-reference.md` § Status Synthesis.
 - For CEL syntax details (string interpolation, `?` operator, `.format()`) →
   see [RGD Authoring Reference](../rgd-reference.md#cel-expressions).
 
@@ -222,6 +228,39 @@ For index-based access (matching Terraform `count.index`):
       availabilityZone: ${schema.spec.azs[idx]}
 ```
 
+**Fallback for `for_each` over `map(object)`** (validated structurally only; direct map
+iteration in kro was not tested here): reshape the map into a `[]object` schema field whose
+items carry a `key` field, iterate the list, record the reshape as a deliberate API adaptation in
+decisions.json and list it under `needs_attention`.
+
+```hcl
+# Terraform
+variable "buckets" { type = map(object({ versioning = bool })) }
+resource "aws_s3_bucket" "this" {
+  for_each = var.buckets
+  bucket   = "${var.prefix}-${each.key}"
+}
+```
+```yaml
+# RGD (fallback): map(object) -> []object with a key field
+schema:
+  spec:
+    buckets: "[]object | description=\"one item per TF map entry; key = former map key\""
+resources:
+  - id: buckets
+    forEach:
+      - bucket: ${schema.spec.buckets}
+    template:
+      apiVersion: s3.services.k8s.aws/v1alpha1
+      kind: Bucket
+      metadata:
+        name: ${schema.metadata.name}-${bucket.key}
+      spec:
+        name: ${schema.spec.prefix + "-" + bucket.key}
+```
+The same hedge applies to converting a `tags` map into the `[{key, value}]` list most ACK Kinds
+expect (`references/ack/aws-to-ack-mappings.md` tag table).
+
 For `forEach` vs CEL `map()` guidance → see [RGD Authoring Reference](../rgd-reference.md#foreach--resource-iteration-decided--single-documented-form-prefer-map).
 
 ---
@@ -314,7 +353,8 @@ Example output summary entry:
 10. **No ACK equivalent → record in output summary**, do not generate a placeholder
     resource template. Exception: `kubernetes_*` resources (native K8s) CAN be included
     directly as native resource templates in the RGD — only types with no K8s-native
-    representation at all (e.g. `helm_release`) are truly unsupported.
+    representation at all (e.g. `helm_release`) are truly unsupported. This skill's Scope
+    nevertheless lists `kubernetes_*`/`helm_*` as out of scope (SKILL.md Scope); follow that.
 
 11. **RGD Kind**: Choose a meaningful PascalCase `kind` derived from the Terraform
     module or directory name. Set `apiVersion: v1alpha1` and `group: kro.run` (or
@@ -329,6 +369,41 @@ Terraform `locals` are **not** a distinct RGD construct. Resolve them transitive
 - `local.name_prefix` referencing `"${var.name}-${var.environment}"` →
   CEL: `${schema.spec.name + "-" + schema.spec.environment}`
 - Follow `local → local` chains until reaching `var.*`, `data.*`, or literals.
+- A canonical schema field that replaces a derived local is `required=true` with the derived
+  value as the instance.yaml example (`references/rgd-contracts.md` §3).
+
+---
+
+## HCL function → CEL
+
+Status column: **documented** = shown in `references/kro/rgd-reference.md`; **untested** = not
+run on a live kro (add one `# VERIFY` comment and a `needs_attention` line). The extension
+libraries these rely on depend on the kro version (`rgd-reference.md` § CEL environment). Never
+write that a construct "fails in kro" or "is impossible in CEL" without a kro error message.
+
+| HCL | CEL / RGD form | Status |
+|---|---|---|
+| `"${var.a}-${var.b}"` | mixed text `${schema.spec.a}-${schema.spec.b}` | documented |
+| `format("%s-%s", a, b)` | `${"%s-%s".format([schema.spec.a, schema.spec.b])}` | documented |
+| `length(x)` / `cond ? a : b` | `size(x)` / same ternary | documented |
+| `merge(var.tags, {Name = "x"})` into a list-typed ACK `tags` (`[{key, value}]`) | list concatenation, example below | untested |
+| `merge(...)` into a map-typed ACK `tags` (Lambda, SQS, EKS, LogGroup) with extra literal keys | choose by kro version. When the installed or targeted kro is known to ship the `library.Maps` CEL extension (registered on kro main): `"${schema.spec.tags.merge({\"Name\": schema.spec.appName + \"-queue\"})}"` (`map(string, T).merge(map(string, T))`, keys of the argument win, as in Terraform `merge`) [cite: https://raw.githubusercontent.com/kubernetes-sigs/kro/main/pkg/cel/library/maps.go], plus a `# VERIFY` note. Version unknown (offline): pass the variable map through (`${schema.spec.tags}`), put the extra pairs into the instance.yaml example, list every dropped key under Needs Attention, and name `.merge()` in §8 as the upgrade path. Map `+` is not a documented kro function and is untested (not forbidden) | untested |
+| provider `default_tags { tags = {ManagedBy = "terraform", …} }` | copy the literal pairs verbatim into each CR's tags; flag tags whose meaning changes after migration (e.g. `ManagedBy = terraform` on a resource ACK now manages) under Needs Attention | untested |
+| `cidrsubnet(var.cidr, 8, n)` | new required `schema.spec` field per derived CIDR (or a `[]string` field), Terraform-computed value as the instance example, `needs_attention`; CIDR arithmetic in kro was not tried | untested |
+| `count` / `for_each` | `forEach` (§5 above); cross-instance use `references/rgd-contracts.md` §8 e | documented |
+| `jsonencode({...})` policy with references | single-quoted mixed-text JSON string (`references/rgd-contracts.md` §6) | untested |
+| `jsonencode(var.list)` inside a policy (list → JSON array text) | `${'[' + schema.spec.arns.map(a, '"' + a + '"').join(',') + ']'}` (inside a double-quoted YAML scalar escape each `"` as `\"`; inside a single-quoted one double each `'`); optional authoring aid for long policies: write the JSON skeleton with placeholders, check it with `python3 -c "import json,sys; json.loads(open(sys.argv[1]).read())" <file>`, then substitute the CEL (one stack) | structurally validated only |
+| `join(",", l)` / `lookup(m, k, d)` | `l.join(",")` (ext.Strings) / `m[?k].orValue(d)` (OptionalTypes) | untested |
+
+`merge(var.tags, {Name = ...})` → list-typed tags (`tags: map(string)` in HCL becomes
+`tags: "map[string]string"` in the schema); the literal keys are filtered out of the variable
+so they win, as in `merge`:
+```yaml
+# Terraform
+tags = merge(var.tags, { Name = "${var.app_name}-queue" })
+# RGD template (untested)
+tags: "${schema.spec.tags.filter(k, k != \"Name\").map(k, {\"key\": k, \"value\": schema.spec.tags[k]}) + [{\"key\": \"Name\", \"value\": schema.spec.appName + \"-queue\"}]}"
+```
 
 ---
 
@@ -341,9 +416,17 @@ expressions inside resource arguments:
    **other `resource` blocks**.
 2. Each such reference is a dependency edge.
 3. Resources with no resource-to-resource references → first in the RGD.
-4. Resources that reference others → add `readyWhen` referencing the dependency's
-   status.
-5. References to `var.*` / `local.*` / `data.*` are **not** ordering edges.
+4. Resources that reference others → the dependent template field references the sibling
+   (`${dep.spec.name}` or `${dep.status...}`); never recompute the sibling's identifier as a
+   literal. `readyWhen` references only the resource's own id.
+5. References to `var.*` / `local.*` are **not** ordering edges. A `data.*` block is not itself
+   an RGD node, but follow edges through it: if resource A uses `data.X` and `data.X`
+   references resource B (e.g. an `aws_iam_policy_document` naming a secret ARN), A depends
+   on B (`references/discover.md` emits `cross_refs` from data blocks too).
+6. Mutual references that would form a cycle in kro (queue ↔ DLQ redrive policies; kro's docs say
+   cycles fail RGD validation [cite: https://kro.run/docs/concepts/rgd/static-type-checking/]): break one
+   side per `references/kro/rgd-reference.md` § Breaking a reference cycle; find them with
+   `references/validate-all.md` §10.
 
 KRO automatically infers ordering from CEL references — the `readyWhen` and template
 expressions create the DAG implicitly.
@@ -356,3 +439,5 @@ One Terraform module (directory of `.tf` files) → **one KRO RGD**.
 
 A `module` block invoking a child module passes variables down; the child module's
 `.tf` files define its own resources/variables/outputs and produce a separate RGD.
+Wiring between module RGDs, modules called more than once, and the MIGRATION-NOTES layout for
+several RGDs: `references/rgd-contracts.md` §8 and `references/migration-notes-skeleton.md` rule 6.

@@ -1,0 +1,510 @@
+{
+  "_note": "SNAPSHOT of each controller's upstream main-branch CRD (helm/crds), read 2026-12. Version-dependent: an older installed controller may lack a field. The live CRD always wins. Offline, a field listed under 'fields' IS written when the Terraform input sets it (not omitted); a field under 'expected_unverified', or a Kind absent from this file, follows the evidence chain in references/crd-field-enumeration.md (upstream CRD when reachable, else omit and list). 'partial': true means only the listed fields were read; other fields of that Kind are unverified, not absent. Value types matter: integer fields take bare numbers, the SQS Queue attribute fields are all strings ('30', 'true'). 'required': [] means the CRD spec has no required list. Tags shape differs per Kind (cloudwatchlogs LogGroup and lambda use a map; iam/ec2/rds/sns/secretsmanager use [{key, value}]). Same-controller sibling shapes (e.g. ec2 tags) are evidence tier 2 for a Kind absent here (references/crd-field-enumeration.md).",
+  "lambda.services.k8s.aws/Function": {
+    "plural": "functions",
+    "required": [
+      "code",
+      "name"
+    ],
+    "immutable": [
+      "tenancyConfig"
+    ],
+    "fields": {
+      "name": "string",
+      "code": "object {imageURI, s3Bucket, s3BucketRef, s3Key, s3ObjectVersion, sha256, zipFile (byte)}",
+      "handler": "string",
+      "runtime": "string",
+      "role": "string (execution role ARN)",
+      "roleRef": "{from: {name, namespace}}",
+      "memorySize": "integer",
+      "timeout": "integer",
+      "architectures": "[]string",
+      "description": "string",
+      "environment": "{variables: map[string]string}",
+      "packageType": "string (Zip | Image)",
+      "tracingConfig": "{mode: string}",
+      "vpcConfig": "{securityGroupIDs: []string, subnetIDs: []string, securityGroupRefs, subnetRefs}",
+      "deadLetterConfig": "{targetARN: string}",
+      "ephemeralStorage": "{size: integer}",
+      "kmsKeyARN": "string",
+      "layers": "[]string",
+      "loggingConfig": "{applicationLogLevel, logFormat, logGroup, systemLogLevel}",
+      "publish": "boolean",
+      "reservedConcurrentExecutions": "integer",
+      "imageConfig": "{command: []string, entryPoint: []string, workingDirectory: string}",
+      "tags": "map[string]string"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "state",
+      "version",
+      "lastUpdateStatus",
+      "codeSHA256"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/lambda-controller/main/helm/crds/lambda.services.k8s.aws_functions.yaml"
+  },
+  "lambda.services.k8s.aws/EventSourceMapping": {
+    "plural": "eventsourcemappings",
+    "required": [],
+    "fields": {
+      "functionName": "string",
+      "functionRef": "{from: {name, namespace}}",
+      "eventSourceARN": "string (use for SQS; eventSourceRef/queueRefs do not resolve SQS queues, see aws-to-ack-mappings.md)",
+      "batchSize": "integer",
+      "maximumBatchingWindowInSeconds": "integer",
+      "enabled": "boolean",
+      "scalingConfig": "{maximumConcurrency: integer}",
+      "filterCriteria": "{filters: [{pattern: string}]}",
+      "functionResponseTypes": "[]string",
+      "startingPosition": "string",
+      "startingPositionTimestamp": "string (date-time)",
+      "destinationConfig": "{onFailure: {destination}, onSuccess: {destination}}",
+      "maximumRetryAttempts": "integer",
+      "maximumRecordAgeInSeconds": "integer",
+      "bisectBatchOnFunctionError": "boolean",
+      "parallelizationFactor": "integer",
+      "tumblingWindowInSeconds": "integer",
+      "tags": "map[string]string"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "uuid",
+      "functionARN",
+      "state"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/lambda-controller/main/helm/crds/lambda.services.k8s.aws_eventsourcemappings.yaml"
+  },
+  "sqs.services.k8s.aws/Queue": {
+    "plural": "queues",
+    "required": [
+      "queueName"
+    ],
+    "immutable": [
+      "queueName"
+    ],
+    "fields": {
+      "queueName": "string",
+      "delaySeconds": "string",
+      "maximumMessageSize": "string",
+      "messageRetentionPeriod": "string",
+      "receiveMessageWaitTimeSeconds": "string",
+      "visibilityTimeout": "string",
+      "redrivePolicy": "string (JSON)",
+      "redriveAllowPolicy": "string (JSON)",
+      "sqsManagedSSEEnabled": "string",
+      "kmsMasterKeyID": "string",
+      "kmsMasterKeyRef": "{from: {name, namespace}}",
+      "kmsDataKeyReusePeriodSeconds": "string",
+      "fifoQueue": "string",
+      "contentBasedDeduplication": "string",
+      "deduplicationScope": "string",
+      "fifoThroughputLimit": "string",
+      "policy": "string (JSON)",
+      "policyRef": "{from: {name, namespace}}",
+      "tags": "map[string]string"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "queueARN",
+      "queueURL"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/sqs-controller/main/helm/crds/sqs.services.k8s.aws_queues.yaml"
+  },
+  "secretsmanager.services.k8s.aws/Secret": {
+    "plural": "secrets",
+    "required": [
+      "name"
+    ],
+    "immutable": [
+      "name"
+    ],
+    "fields": {
+      "name": "string",
+      "description": "string",
+      "kmsKeyID": "string",
+      "kmsKeyRef": "{from: {name, namespace}}",
+      "secretString": "SecretKeyReference {name, namespace, key (required)} pointing at a Kubernetes Secret; never an inline value",
+      "recoveryWindowInDays": "integer (present on main; version-dependent, see known_absent_fields)",
+      "replicaRegions": "[{kmsKeyID, region}]",
+      "forceOverwriteReplicaSecret": "boolean",
+      "tags": "[{key, value}]"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "id (secret ARN)",
+      "versionID"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/secretsmanager-controller/main/helm/crds/secretsmanager.services.k8s.aws_secrets.yaml"
+  },
+  "sns.services.k8s.aws/Topic": {
+    "plural": "topics",
+    "required": [
+      "name"
+    ],
+    "immutable": [
+      "name"
+    ],
+    "fields": {
+      "name": "string",
+      "displayName": "string",
+      "policy": "string (JSON)",
+      "deliveryPolicy": "string (JSON)",
+      "kmsMasterKeyID": "string",
+      "kmsMasterKeyRef": "{from: {name, namespace}}",
+      "fifoTopic": "string",
+      "contentBasedDeduplication": "string",
+      "dataProtectionPolicy": "string (JSON)",
+      "signatureVersion": "string",
+      "tags": "[{key, value}]"
+    },
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/sns-controller/main/helm/crds/sns.services.k8s.aws_topics.yaml",
+    "status": [
+      "ackResourceMetadata.arn",
+      "topicARN",
+      "effectiveDeliveryPolicy",
+      "owner"
+    ]
+  },
+  "ec2.services.k8s.aws/VPC": {
+    "plural": "vpcs",
+    "required": [
+      "cidrBlocks"
+    ],
+    "immutable": [],
+    "fields": {
+      "cidrBlocks": "[]string",
+      "amazonProvidedIPv6CIDRBlock": "boolean",
+      "disallowSecurityGroupDefaultRules": "boolean",
+      "enableDNSHostnames": "boolean",
+      "enableDNSSupport": "boolean",
+      "enableNetworkAddressUsageMetrics": "boolean",
+      "instanceTenancy": "string",
+      "ipv4IPAMPoolID": "string",
+      "ipv4NetmaskLength": "integer",
+      "ipv6CIDRBlock": "string",
+      "ipv6CIDRBlockNetworkBorderGroup": "string",
+      "ipv6IPAMPoolID": "string",
+      "ipv6NetmaskLength": "integer",
+      "ipv6Pool": "string",
+      "tags": "[{key, value}]"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "vpcID",
+      "state",
+      "ownerID",
+      "isDefault",
+      "dhcpOptionsID",
+      "cidrBlockAssociationSet",
+      "ipv6CIDRBlockAssociationSet",
+      "securityGroupDefaultRulesExist"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/ec2-controller/main/helm/crds/ec2.services.k8s.aws_vpcs.yaml"
+  },
+  "ec2.services.k8s.aws/Subnet": {
+    "plural": "subnets",
+    "required": [],
+    "immutable": [],
+    "fields": {
+      "vpcID": "string",
+      "vpcRef": "{from: {name, namespace}}",
+      "cidrBlock": "string",
+      "availabilityZone": "string",
+      "availabilityZoneID": "string",
+      "assignIPv6AddressOnCreation": "boolean",
+      "customerOwnedIPv4Pool": "string",
+      "enableDNS64": "boolean",
+      "enableResourceNameDNSAAAARecord": "boolean",
+      "enableResourceNameDNSARecord": "boolean",
+      "hostnameType": "string",
+      "ipv6CIDRBlock": "string",
+      "ipv6Native": "boolean",
+      "mapPublicIPOnLaunch": "boolean",
+      "outpostARN": "string",
+      "routeTables": "[]string (route table IDs; target of aws_route_table_association)",
+      "routeTableRefs": "[{from: {name, namespace}}]",
+      "tags": "[{key, value}]"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "subnetID",
+      "state",
+      "availableIPAddressCount",
+      "defaultForAZ",
+      "ownerID",
+      "ipv6CIDRBlockAssociationSet",
+      "mapCustomerOwnedIPOnLaunch",
+      "privateDNSNameOptionsOnLaunch",
+      "enableLniAtDeviceIndex"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/ec2-controller/main/helm/crds/ec2.services.k8s.aws_subnets.yaml"
+  },
+  "ec2.services.k8s.aws/InternetGateway": {
+    "plural": "internetgateways",
+    "required": [],
+    "immutable": "not recorded (fields, required list and status were read; check x-kubernetes-validations on the live CRD)",
+    "fields": {
+      "vpc": "string (the VPC ID to attach; the field is vpc, NOT vpcID)",
+      "vpcRef": "{from: {name, namespace}}",
+      "routeTables": "[]string",
+      "routeTableRefs": "[{from: {name, namespace}}]",
+      "tags": "[{key, value}]"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "attachments[{state, vpcID}]",
+      "internetGatewayID",
+      "ownerID"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/ec2-controller/main/helm/crds/ec2.services.k8s.aws_internetgateways.yaml"
+  },
+  "ec2.services.k8s.aws/NATGateway": {
+    "plural": "natgateways",
+    "required": [],
+    "immutable": [],
+    "fields": {
+      "allocationID": "string (public NAT only: the Elastic IP allocation ID)",
+      "allocationRef": "{from: {name, namespace}}",
+      "subnetID": "string",
+      "subnetRef": "{from: {name, namespace}}",
+      "connectivityType": "string (public | private)",
+      "availabilityMode": "string (zonal | regional)",
+      "availabilityZoneAddresses": "[{allocationIDs: []string, availabilityZone, availabilityZoneID}] (regional NAT only)",
+      "vpcID": "string (regional NAT only)",
+      "vpcRef": "{from: {name, namespace}}",
+      "tags": "[{key, value}]"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "natGatewayID",
+      "state",
+      "vpcID",
+      "natGatewayAddresses",
+      "createTime",
+      "deleteTime",
+      "failureCode",
+      "failureMessage",
+      "provisionedBandwidth"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/ec2-controller/main/helm/crds/ec2.services.k8s.aws_natgateways.yaml"
+  },
+  "ec2.services.k8s.aws/RouteTable": {
+    "plural": "routetables",
+    "required": [],
+    "immutable": [],
+    "fields": {
+      "vpcID": "string",
+      "vpcRef": "{from: {name, namespace}}",
+      "routes": "[{destinationCIDRBlock, destinationIPv6CIDRBlock, destinationPrefixListID, gatewayID, gatewayRef, natGatewayID, natGatewayRef, transitGatewayID, transitGatewayRef, vpcEndpointID, vpcEndpointRef, vpcPeeringConnectionID, vpcPeeringConnectionRef, carrierGatewayID, coreNetworkARN, egressOnlyInternetGatewayID, instanceID, localGatewayID, networkInterfaceID}]",
+      "tags": "[{key, value}]"
+    },
+    "no_spec_field": "associations (status-only on main; subnet associations go to Subnet.spec.routeTables / routeTableRefs)",
+    "status": [
+      "ackResourceMetadata.arn",
+      "routeTableID",
+      "associations",
+      "routeStatuses",
+      "ownerID",
+      "propagatingVGWs"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/ec2-controller/main/helm/crds/ec2.services.k8s.aws_routetables.yaml"
+  },
+  "ec2.services.k8s.aws/SecurityGroup": {
+    "plural": "securitygroups",
+    "required": [
+      "description",
+      "name"
+    ],
+    "immutable": [
+      "description"
+    ],
+    "fields": {
+      "name": "string",
+      "description": "string (immutable)",
+      "vpcID": "string",
+      "vpcRef": "{from: {name, namespace}}",
+      "ingressRules": "[{fromPort: integer, toPort: integer, ipProtocol: string, ipRanges: [{cidrIP, description}], ipv6Ranges: [{cidrIPv6, description}], prefixListIDs: [{description, prefixListID}], userIDGroupPairs: [{description, groupID, groupName, groupRef, peeringStatus, userID, vpcID, vpcPeeringConnectionID, vpcRef}]}]",
+      "egressRules": "[same item shape as ingressRules]",
+      "tags": "[{key, value}]"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "id",
+      "rules (read-only SecurityGroupRule items)"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/ec2-controller/main/helm/crds/ec2.services.k8s.aws_securitygroups.yaml"
+  },
+  "ec2.services.k8s.aws/ElasticIPAddress": {
+    "plural": "elasticipaddresses",
+    "required": [],
+    "immutable": [
+      "ipamPoolID"
+    ],
+    "fields": {
+      "address": "string",
+      "customerOwnedIPv4Pool": "string",
+      "ipamPoolID": "string",
+      "networkBorderGroup": "string",
+      "publicIPv4Pool": "string",
+      "tags": "[{key, value}]"
+    },
+    "no_spec_field": "domain (aws_eip domain = \"vpc\" has no spec field on main; omit it and record the omission)",
+    "status": [
+      "ackResourceMetadata.arn",
+      "allocationID",
+      "publicIP",
+      "carrierIP",
+      "customerOwnedIP"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/ec2-controller/main/helm/crds/ec2.services.k8s.aws_elasticipaddresses.yaml"
+  },
+  "iam.services.k8s.aws/Role": {
+    "plural": "roles",
+    "required": [
+      "assumeRolePolicyDocument",
+      "name"
+    ],
+    "immutable": [
+      "name"
+    ],
+    "fields": {
+      "name": "string",
+      "assumeRolePolicyDocument": "string (JSON text)",
+      "description": "string",
+      "inlinePolicies": "map[string]string (policy name -> JSON text)",
+      "maxSessionDuration": "integer",
+      "path": "string",
+      "permissionsBoundary": "string (policy ARN)",
+      "permissionsBoundaryRef": "{from: {name, namespace}}",
+      "policies": "[]string (managed policy ARNs)",
+      "policyRefs": "[{from: {name, namespace}}]",
+      "tags": "[{key, value}]"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "roleID",
+      "createDate",
+      "roleLastUsed"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/iam-controller/main/helm/crds/iam.services.k8s.aws_roles.yaml"
+  },
+  "iam.services.k8s.aws/Policy": {
+    "plural": "policies",
+    "required": [
+      "name",
+      "policyDocument"
+    ],
+    "immutable": [
+      "name"
+    ],
+    "fields": {
+      "name": "string",
+      "policyDocument": "string (JSON text)",
+      "description": "string (AWS treats it as immutable once set; no CEL rule)",
+      "path": "string",
+      "tags": "[{key, value}]"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "policyID",
+      "defaultVersionID",
+      "attachmentCount",
+      "isAttachable",
+      "createDate",
+      "updateDate",
+      "permissionsBoundaryUsageCount"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/iam-controller/main/helm/crds/iam.services.k8s.aws_policies.yaml"
+  },
+  "rds.services.k8s.aws/DBSubnetGroup": {
+    "plural": "dbsubnetgroups",
+    "required": [
+      "description",
+      "name"
+    ],
+    "immutable": [],
+    "fields": {
+      "name": "string (stored lowercase)",
+      "description": "string",
+      "subnetIDs": "[]string",
+      "subnetRefs": "[{from: {name, namespace}}]",
+      "tags": "[{key, value}]"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "subnetGroupStatus",
+      "subnets",
+      "supportedNetworkTypes",
+      "vpcID"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/rds-controller/main/helm/crds/rds.services.k8s.aws_dbsubnetgroups.yaml"
+  },
+  "cloudwatchlogs.services.k8s.aws/LogGroup": {
+    "plural": "loggroups",
+    "required": [
+      "name"
+    ],
+    "immutable": [],
+    "fields": {
+      "name": "string",
+      "kmsKeyID": "string (KMS key ARN)",
+      "kmsKeyRef": "{from: {name, namespace}}",
+      "retentionDays": "integer (aws_cloudwatch_log_group retention_in_days; the spec field is retentionDays)",
+      "subscriptionFilters": "[{destinationARN, distribution, filterName, filterPattern, roleARN}]",
+      "tags": "map[string]string"
+    },
+    "status": [
+      "ackResourceMetadata.arn",
+      "creationTime",
+      "retentionInDays",
+      "metricFilterCount",
+      "storedBytes",
+      "dataProtectionStatus"
+    ],
+    "source": "https://raw.githubusercontent.com/aws-controllers-k8s/cloudwatchlogs-controller/main/helm/crds/cloudwatchlogs.services.k8s.aws_loggroups.yaml"
+  },
+  "expected_unverified": {
+    "_note": "Kinds commonly emitted from Terraform stacks whose CRD was NOT read for this snapshot. Field names listed here are candidates reported elsewhere, not CRD-read facts: never write them offline from this list. Follow the tiered evidence chain in references/crd-field-enumeration.md (tier 1: read the upstream helm/crds YAML when the network is reachable; tier 2: a name in a shipped example or a same-controller sibling shape, written and marked unverified; tier 3: omit, list, and put the candidates in MIGRATION-NOTES section 8). An empty list means no candidates are recorded.",
+    "sns.services.k8s.aws/Subscription": [
+      "topicARN",
+      "protocol",
+      "endpoint",
+      "rawMessageDelivery",
+      "filterPolicy"
+    ],
+    "dynamodb.services.k8s.aws/Table": [
+      "tableName",
+      "billingMode",
+      "keySchema",
+      "attributeDefinitions",
+      "tags"
+    ],
+    "acm.services.k8s.aws/Certificate": [
+      "domainName",
+      "subjectAlternativeNames",
+      "options",
+      "tags"
+    ],
+    "cloudfront.services.k8s.aws/OriginAccessControl": [
+      "originAccessControlConfig"
+    ],
+    "ec2.services.k8s.aws/VPCEndpoint": [],
+    "eks.services.k8s.aws/Cluster": [],
+    "eks.services.k8s.aws/Addon": [],
+    "eks.services.k8s.aws/PodIdentityAssociation": [
+      "clusterName",
+      "clusterRef",
+      "namespace",
+      "serviceAccount",
+      "roleARN",
+      "roleRef",
+      "tags"
+    ],
+    "eks.services.k8s.aws/Nodegroup": [],
+    "rds.services.k8s.aws/DBInstance": [],
+    "kms.services.k8s.aws/Key": [],
+    "ecr.services.k8s.aws/Repository": [],
+    "cloudfront.services.k8s.aws/Distribution": [],
+    "cloudfront.services.k8s.aws/CachePolicy": []
+  }
+}

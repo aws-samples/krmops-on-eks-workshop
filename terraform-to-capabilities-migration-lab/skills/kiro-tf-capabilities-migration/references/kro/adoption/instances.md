@@ -1,6 +1,8 @@
 # KRO Instances
 
 > Source: [kro.run/docs/concepts/instances](https://kro.run/docs/concepts/instances)
+>
+> Required adopt RGD/instance shape and traceability labels: [RGD contracts](../../rgd-contracts.md).
 
 ## What is an Instance?
 
