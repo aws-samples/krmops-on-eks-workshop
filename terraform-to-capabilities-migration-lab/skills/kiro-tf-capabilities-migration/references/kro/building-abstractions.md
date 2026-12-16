@@ -37,7 +37,7 @@ spec:
     apiVersion: v1alpha1
     kind: AppDatabase
     spec:
-      name: string
+      name: string | required=true description="create-time-only; changing it requires delete and recreate"
       storageGB: integer | default=20
       instanceClass: string | default="db.t3.micro"
     status:
@@ -59,6 +59,12 @@ spec:
           allocatedStorage: ${schema.spec.storageGB}
           dbInstanceClass: ${schema.spec.instanceClass}
 ```
+
+`dbInstanceIdentifier` is immutable in the ACK CRD (`x-kubernetes-validations: self == oldSelf`).
+Sourcing it from `${schema.spec.name}` is correct for a reusable abstraction because the schema
+field is marked create-time-only; the instance docs must say that changing `name` means
+deleting and recreating the instance. Never source an immutable field from another resource's
+status. Full rule: `references/rgd-contracts.md` §3.
 
 **When NOT to wrap:** If the underlying resource already matches the platform contract, or users need direct access to most fields.
 

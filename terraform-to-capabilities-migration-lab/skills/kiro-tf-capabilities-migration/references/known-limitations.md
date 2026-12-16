@@ -10,7 +10,7 @@
 - `Bucket` → `spec.name` (required)
 - `Role` → `spec.name` + `spec.assumeRolePolicyDocument` (required)
 - `Policy` → `spec.name` + `spec.policyDocument` (required)
-- `PodIdentityAssociation` → `spec.clusterName` + `spec.namespace` + `spec.serviceAccount` + `spec.roleARN` (required)
+- `PodIdentityAssociation` → `spec.namespace` + `spec.serviceAccount` (CRD-required on upstream main [cite: https://raw.githubusercontent.com/aws-controllers-k8s/eks-controller/main/helm/crds/eks.services.k8s.aws_podidentityassociations.yaml]); also write `spec.clusterName` (or `clusterRef`) and `spec.roleARN` (or `roleRef`) from tfstate — the CRD does not require them because each has a `*Ref` alternative, but the association is meaningless without them. The installed version may differ.
 
 **Source of truth:** TF state `attributes` section contains all values needed.
 
@@ -30,11 +30,11 @@
 - `eks:ListPodIdentityAssociations` — needed for listing/discovery
 - Service-specific Describe/Get actions for any resource being adopted
 
-## Resources That Cannot Be Adopted (Only Created)
+## Resources Whose Adoption Is Unverified or Unavailable
 
 | Resource Type | Reason | Workaround |
 |---------------|--------|------------|
-| `aws_eks_pod_identity_association` | EKS ACK controller does not implement adoption for this resource ([no adoption test in e2e](https://github.com/aws-controllers-k8s/eks-controller/tree/main/test/e2e/resources)) | Let ACK **create** it fresh with the same spec (no adoption annotations), and delete the old association from AWS. The result is identical — same cluster, namespace, SA, role. **Do NOT `terraform state rm`** — TF state is left untouched (see the detailed explanation below). |
+| `aws_eks_pod_identity_association` | **Unverified:** the eks-controller may ignore adoption annotations for this Kind depending on its version (one observation on v1.14.0; the upstream e2e suite has a Cluster adoption test but none for this Kind, which proves nothing either way) | Author it as an adopt CR and ask the operator at Checkpoint 2. If adoption is confirmed not to work on the installed version, the operator may choose recreate: ACK **creates** it fresh with the same spec (no adoption annotations) and the old association is deleted from AWS. **Do NOT `terraform state rm`** — TF state is left untouched (see below). |
 | `aws_iam_role_policy_attachment` | No ACK CRD — merged into Role | ACK auto-discovers attached policies on Role adoption |
 | `aws_security_group_rule` | No ACK CRD — merged into SecurityGroup | Include in SG `ingressRules`/`egressRules` |
 | `aws_route` | No ACK CRD — merged into RouteTable | Include in RT `routes` |
@@ -45,21 +45,28 @@
 
 ### EKS PodIdentityAssociation — Detailed Explanation
 
-The EKS ACK controller (v1.14.0) supports adoption **only for Cluster** resources. PodIdentityAssociation, Addon, Nodegroup, AccessEntry, and FargateProfile do NOT support the `adoption-policy` annotation — the controller silently ignores it (no error, no status, no reconciliation).
+**Status: unverified.** On one cluster running eks-controller v1.14.0, a PodIdentityAssociation
+(and, reportedly, Addon, Nodegroup, AccessEntry and FargateProfile) created with
+`adoption-policy: adopt` received no status and no events, while the same CR without adoption
+annotations reconciled immediately. No upstream issue or changelog confirming or refuting this
+was found; the controller may ignore adoption annotations for non-Cluster Kinds depending on its
+version. Upstream `test/e2e/resources/` contains `cluster_adoption.yaml` and no adoption fixture
+for these Kinds — an absent test is not evidence that adoption is unimplemented.
 
-**Evidence:**
-- GitHub `test/e2e/resources/` has `cluster_adoption.yaml` but no `pod_identity_association_adoption.yaml`
-- Creating a PodIdentityAssociation with `adoption-policy: adopt` results in zero status and zero events from the controller
-- Creating without adoption annotations works immediately
+**How to proceed:**
+- Default: author the adopt CR as usual (adoption annotations, `retain`) and raise the installed
+  eks-controller version under ⚠️ Needs Attention at Checkpoint 2.
+- After applying (operator-run), check whether the CR gets an `ACK.ResourceSynced` condition. If
+  it stays without status or events, adoption is not working on that version.
 
-**Migration strategy for PodIdentityAssociation:**
-1. In the RGD, do NOT use adoption annotations for this resource — use a plain create spec
+**Recreate strategy (operator decision only, when adoption is confirmed not to work):**
+1. In the RGD, do NOT use adoption annotations for this resource — use a plain create spec, and emit it under `create/` (validate-all flags an un-annotated CR under `adopt/` as an error); record the operator's decision in decisions.json
 2. Delete the existing association in AWS before applying: `aws eks delete-pod-identity-association --cluster-name <cluster> --association-id <id>`
 3. ACK creates a new one with the same spec (same cluster, namespace, SA, role = functionally identical)
 4. Inform the user that this resource will be recreated (not adopted) — the old TF-managed one should be cleaned up separately
 
 **Important:** Do NOT recommend modifying Terraform state files (`terraform state rm`). Instead, inform the user that:
-- The PodIdentityAssociation cannot be adopted and will be created fresh
+- The PodIdentityAssociation will be created fresh instead of adopted (operator's choice)
 - The old TF-managed association should be deleted from AWS (via console, CLI, or `terraform destroy` targeting that resource)
 - After migration, Terraform will show the resource as "missing" on next plan — this is expected and can be resolved by removing the resource block from `.tf` files
 
@@ -79,14 +86,43 @@ The EKS ACK controller (v1.14.0) supports adoption **only for Cluster** resource
 
 **Issue:** When using KRO RGD with CEL expressions inside annotation values (e.g., `adoption-fields`), the JSON must be carefully formatted to avoid CEL parsing conflicts.
 
-**Workaround:** Use block scalar (`|`) for annotation values containing CEL interpolation:
+**Tested form:** a single-quoted YAML scalar holding the JSON (no escaping needed):
+```yaml
+annotations:
+  services.k8s.aws/adoption-fields: '{"name":"${schema.spec.bucketName}"}'
+```
+
+**Alternative:** a block scalar (`|`) for the same JSON:
 ```yaml
 annotations:
   services.k8s.aws/adoption-fields: |
     {"name": "${schema.spec.bucketName}"}
 ```
 
-Do NOT use single-line with nested quotes — it breaks CEL parsing.
+A double-quoted single-line value with backslash-escaped inner quotes is a further, untested
+alternative (`references/kro/rgd-reference.md` § YAML Quoting Rules, Rule 3).
+
+## Constructs Not Verifiable Offline
+
+These pass validate-all offline but their runtime behaviour was not observed. Whenever you emit
+one, list it under decisions.json `needs_attention` and MIGRATION-NOTES §8:
+- annotation-based ordering edges (`rekoncile.io/depends-on-<id>: ${<id>.status…}`) — kro
+  should treat them like any template reference; not cluster-verified here;
+- `includeWhen` combined with ternaries or `?.…orValue()` on resources that other templates
+  reference (cascade of excluded/defaulted values);
+- the Role ↔ Policy binding variant chosen (`spec.policies` with sibling status, or `policyRefs`);
+- any nested shape written from the standard ACK shape without a CRD
+  (`references/crd-field-enumeration.md` § Evidence chain, tier 2);
+- every row marked untested in `references/kro/creation/hcl-to-rgd.md` § HCL function → CEL;
+- a cycle broken with a `schema.spec`-built ARN (`references/kro/rgd-reference.md` § Breaking a
+  reference cycle), cross-RGD inputs and the multi-instance `from-tf-address` CEL
+  (`references/rgd-contracts.md` §8);
+- a `forEach` member selected from a sibling with `.filter(...)[0]` (`references/rgd-contracts.md`
+  §8e) — mark it `# VERIFY`;
+- a computed ACK `*Ref` `from.name` built from `schema.spec` to break an opaque-ID cycle, and an
+  ungated referrer that keeps a ternary reference to an `includeWhen`-gated sibling
+  (`references/kro/rgd-reference.md`);
+- map-typed tags merged with kro's `.merge()` (`references/kro/creation/hcl-to-rgd.md`).
 
 ## KRO Needs Kubernetes RBAC to Manage ACK Resources
 

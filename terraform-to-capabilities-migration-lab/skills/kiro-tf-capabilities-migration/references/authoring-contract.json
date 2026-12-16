@@ -1,14 +1,23 @@
 {
-  "_comment": "Authoring contract handed to every Phase B (per-RGD authoring) subagent. Static JSON so N concurrent authors converge on the same conventions. Update in ONE place; never fork per subagent.",
-  "version": "2026-09-26",
-
+  "_comment": "Binding authoring contract for every phase and both paths. Static JSON so every generated file follows the same conventions. Update in ONE place.",
+  "version": "2026-12-20",
   "output_layout": {
     "root": "migration-output/",
+    "root_files": [
+      "report.html",
+      "MIGRATION-NOTES.md"
+    ],
     "per_rgd_dir": "<mode>/<rgd-name>/",
-    "files_per_rgd": ["rgd.yaml", "instance.yaml", "resources/*.yaml"],
-    "mode_level_files": ["decisions.json", "findings.json", "report.html"]
+    "files_per_rgd": [
+      "rgd.yaml",
+      "instance.yaml",
+      "resources/*.yaml"
+    ],
+    "mode_level_files": [
+      "findings.json"
+    ],
+    "working_files_outside_output": "decisions.json lives at /tmp/decisions.json (like /tmp/migrate-set.json and /tmp/crds.json) and is passed to render-report with --decisions; it is never written under <out>/."
   },
-
   "labels": {
     "_purpose": "Selection-friendly, regex-constrained ([A-Za-z0-9._-]). Applied on RGD and on every rendered CR under resources/.",
     "required": {
@@ -18,29 +27,31 @@
     },
     "on_rgd_only": {
       "rekoncile.io/source-type": "always 'terraform' for this skill",
-      "rekoncile.io/source-path": "slash-sanitized path — replace every '/' with '-', e.g. module-5-rds-tf-baseline",
+      "rekoncile.io/source-path": "slash-sanitized path - replace every '/' with '-', e.g. module-5-rds-tf-baseline; a root-level source directory ('.') is 'root'. Label values start and end alphanumeric and are at most 63 characters. Collision/length rule: two source paths can sanitize to the same value (a/b-c and a-b/c both give a-b-c) and long paths exceed 63 characters; when two RGDs in one output would share a value, or the value exceeds 63 characters, truncate to 56 characters and append '-' plus the first 6 hex characters of the sha1 of the original path (python3 -c \"import hashlib,sys;print(hashlib.sha1(sys.argv[1].encode()).hexdigest()[:6])\" <path>), and record the original path in decisions.json.",
       "rekoncile.io/tf-module": "TF module the RGD represents, e.g. vpc, eks, root"
     }
   },
-
   "annotations": {
     "_purpose": "Free-form, no regex constraints. Carry exact TF traceability info that would fail label validation.",
     "required_on_rendered_cr": {
-      "rekoncile.io/from-tf-address": "Exact TF address including brackets, e.g. module.vpc.aws_subnet.public[0]",
+      "rekoncile.io/from-tf-address": "Exact TF address including brackets, e.g. module.vpc.aws_subnet.public[0] On Create_Path templates of a module called more than once, a module-relative literal (aws_db_instance.this) is not a state address: write the CEL mixed-text form of references/rgd-contracts.md section 8c (module.<call>[\"<key from schema.spec>\"].<type>.<name>) or omit the annotation and record the omission. A single-instance literal stays allowed.",
       "rekoncile.io/tf-attributes": "JSON map {ackField: 'tf.attribute.source or explanation'} for every populated field"
     },
     "region_annotation": {
       "when": "regional resources only",
       "key": "services.k8s.aws/region",
       "value": "e.g. us-west-2"
-    }
+    },
+    "prose_rule": "Never write a literal dollar-brace (the CEL interpolation opener) in annotation, label, description= or other prose text: the skill's validators, and by the rekoncile.io/depends-on-<id> premise kro too, parse every such sequence as CEL, so quoted Terraform interpolation (var.x, local.x, each.key inside a dollar-brace) fails with UNKNOWN-ID 'var'/'local'. Paraphrase HCL as var.name + \"-data\" or <var.name>-data. The only dollar-brace allowed in an annotation is real CEL (adoption-fields schema refs, depends-on sibling refs). validate-all section 5 flags it from Phase 2 on."
   },
-
   "adopt_mode_rules": {
     "_derived_from_ack_doc": "references/ack/adoption/adoption-patterns.md",
     "adoption_annotations": {
       "services.k8s.aws/adoption-policy": {
-        "values": ["adopt", "adopt-or-create"],
+        "values": [
+          "adopt",
+          "adopt-or-create"
+        ],
         "default": "adopt",
         "when_to_use_adopt": "Strict import — ACK reads spec from live state. Ideal spec: {}.",
         "when_to_use_adopt_or_create": "You want the CR to double as create-if-missing. Fully populated spec required."
@@ -54,36 +65,94 @@
     },
     "spec_shape": {
       "ideal": "spec: {} under adoption-policy: adopt",
-      "reality": "Most ACK v1.x CRDs enforce OpenAPI required-field validation even on adopt. Populate ONLY the required subset with live values. Add comment '# CRD-required minimum on adopt; ACK re-reads on adopt.'",
+      "reality": "Most ACK v1.x CRDs enforce OpenAPI required-field validation even on adopt. Populate ONLY the required subset with live values, and mark it once per rgd.yaml file (not per template): '# adopt: CRD-required minimum' on files of ~2 KB or more, otherwise in the rekoncile.io/tf-attributes annotation (comment_budget.small_files).",
       "known_openapi_required_by_kind": {
-        "iam.services.k8s.aws/Role": ["name", "assumeRolePolicyDocument"],
-        "iam.services.k8s.aws/Policy": ["name", "policyDocument"],
-        "iam.services.k8s.aws/OpenIDConnectProvider": ["url", "clientIDs"],
-        "s3.services.k8s.aws/Bucket": ["name"],
-        "rds.services.k8s.aws/DBInstance": ["dbInstanceIdentifier", "engine", "dbInstanceClass"],
-        "rds.services.k8s.aws/DBSubnetGroup": ["name", "description", "subnetIDs"],
-        "rds.services.k8s.aws/DBParameterGroup": ["name", "description", "family"],
-        "ec2.services.k8s.aws/VPC": ["cidrBlocks"],
-        "ec2.services.k8s.aws/Subnet": ["cidrBlock", "vpcID", "availabilityZone"],
+        "iam.services.k8s.aws/Role": [
+          "name",
+          "assumeRolePolicyDocument"
+        ],
+        "iam.services.k8s.aws/Policy": [
+          "name",
+          "policyDocument"
+        ],
+        "iam.services.k8s.aws/OpenIDConnectProvider": [
+          "url",
+          "clientIDs"
+        ],
+        "s3.services.k8s.aws/Bucket": [
+          "name"
+        ],
+        "rds.services.k8s.aws/DBInstance": [
+          "dbInstanceIdentifier",
+          "engine",
+          "dbInstanceClass"
+        ],
+        "rds.services.k8s.aws/DBSubnetGroup": [
+          "description",
+          "name"
+        ],
+        "rds.services.k8s.aws/DBParameterGroup": [
+          "name",
+          "description",
+          "family"
+        ],
+        "ec2.services.k8s.aws/VPC": [
+          "cidrBlocks"
+        ],
+        "ec2.services.k8s.aws/Subnet": [],
         "ec2.services.k8s.aws/InternetGateway": [],
         "ec2.services.k8s.aws/NATGateway": [],
         "ec2.services.k8s.aws/ElasticIPAddress": [],
-        "ec2.services.k8s.aws/RouteTable": ["vpcID"],
-        "ec2.services.k8s.aws/SecurityGroup": ["name", "description", "vpcID"],
-        "ec2.services.k8s.aws/LaunchTemplate": ["name", "data"],
+        "ec2.services.k8s.aws/RouteTable": [],
+        "ec2.services.k8s.aws/SecurityGroup": [
+          "description",
+          "name"
+        ],
+        "ec2.services.k8s.aws/LaunchTemplate": [
+          "name",
+          "data"
+        ],
         "kms.services.k8s.aws/Key": [],
-        "kms.services.k8s.aws/Alias": ["name", "targetKeyID"],
-        "cloudwatchlogs.services.k8s.aws/LogGroup": ["name"],
-        "eks.services.k8s.aws/Cluster": ["name", "version", "roleARN", "resourcesVPCConfig"],
-        "eks.services.k8s.aws/Nodegroup": ["clusterName", "name", "nodeRole", "subnets"],
-        "eks.services.k8s.aws/AccessEntry": ["clusterName", "principalARN"],
-        "eks.services.k8s.aws/Capability": ["clusterName", "deletePropagationPolicy", "name", "type"],
-        "secretsmanager.services.k8s.aws/Secret": ["name"],
-        "eks.services.k8s.aws/PodIdentityAssociation": ["clusterName", "namespace", "serviceAccount"]
+        "kms.services.k8s.aws/Alias": [
+          "name",
+          "targetKeyID"
+        ],
+        "cloudwatchlogs.services.k8s.aws/LogGroup": [
+          "name"
+        ],
+        "eks.services.k8s.aws/Cluster": [
+          "name",
+          "version",
+          "roleARN",
+          "resourcesVPCConfig"
+        ],
+        "eks.services.k8s.aws/Nodegroup": [
+          "clusterName",
+          "name",
+          "nodeRole",
+          "subnets"
+        ],
+        "eks.services.k8s.aws/AccessEntry": [
+          "clusterName",
+          "principalARN"
+        ],
+        "eks.services.k8s.aws/Capability": [
+          "clusterName",
+          "deletePropagationPolicy",
+          "name",
+          "type"
+        ],
+        "secretsmanager.services.k8s.aws/Secret": [
+          "name"
+        ],
+        "eks.services.k8s.aws/PodIdentityAssociation": [
+          "namespace",
+          "serviceAccount"
+        ],
+        "_note": "CRD-required spec fields per Kind; binds on BOTH paths (a create CR missing one is rejected too; its location under adopt_mode_rules is not a scope claim). ec2 VPC/Subnet/NATGateway/RouteTable/SecurityGroup corrected 2026-12 from the upstream main helm/crds (Subnet and RouteTable have no required list on main; SecurityGroup requires description and name, not vpcID). Other entries are older and unverified against main; the live CRD wins. 2026-12 from upstream main helm/crds: iam Role [assumeRolePolicyDocument, name], iam Policy [name, policyDocument], rds DBSubnetGroup [description, name] (subnetIDs and subnetRefs are alternatives, not required), cloudwatchlogs LogGroup [name], ec2 ElasticIPAddress and InternetGateway [] (no required list), eks PodIdentityAssociation [namespace, serviceAccount] (https://raw.githubusercontent.com/aws-controllers-k8s/eks-controller/main/helm/crds/eks.services.k8s.aws_podidentityassociations.yaml). clusterName (or clusterRef) and roleARN (or roleRef) are alternatives, so the CRD does not require them, but they are still written from tfstate/HCL because the association is meaningless without them. The installed version may differ."
       }
     }
   },
-
   "create_mode_rules": {
     "adoption_annotations_forbidden": [
       "services.k8s.aws/adoption-policy",
@@ -91,9 +160,9 @@
       "services.k8s.aws/deletion-policy"
     ],
     "spec_shape": "Fully populated. Cross-refs inside an RGD use KRO refs (roleRef.from.name / vpcRef.from.name / targetKeyRef.from.name) not string interpolation, unless referring to status.ackResourceMetadata.arn.",
-    "parameterization": "Every value that comes from a Terraform variable becomes a schema.spec field with the TF default preserved."
+    "parameterization": "Every value that comes from a Terraform variable becomes a schema.spec field with the TF default preserved.",
+    "required_fields": "CRD-required fields bind here too: adopt_mode_rules.spec_shape.known_openapi_required_by_kind and the snapshot file's 'required' lists. When a required field is redundant by AWS semantics (e.g. a read-replica DBInstance's engine), derive it from the source or sibling value and flag it."
   },
-
   "rgd_template_rules": {
     "namespace": {
       "rule": "REQUIRED in every resource template metadata block",
@@ -105,11 +174,14 @@
       "why": "resources[].template is x-kubernetes-preserve-unknown-fields: true, so the API server accepts a mis-indented key and kubectl apply --dry-run=server passes. The failure surfaces only at RGD reconciliation as 'error getting field schema for path .<key>: schema not found for field <key>', with the RGD wedged GraphAccepted=False.",
       "correct": "template:\n  apiVersion: ec2.services.k8s.aws/v1alpha1\n  kind: SecurityGroup\n  metadata:\n    name: x\n    namespace: ${schema.metadata.namespace}\n    labels: {...}\n    annotations:\n      services.k8s.aws/adoption-policy: adopt\n  spec: {...}",
       "incorrect": "template:\n  metadata:\n    name: x\n  annotations:        # <-- peer of metadata; kro rejects the RGD",
-      "automated_gate": "scripts/run validate-spec-fields <rgd.yaml> — flags any top-level template key outside the allowed set for that Kind, regardless of its value type. A mis-indented annotations/labels block is flagged even though its value is an object."
+      "automated_gate": "references/validate-all.md (offline or full) — flags any top-level template key outside the allowed set for that Kind, regardless of its value type. A mis-indented annotations/labels block is flagged even though its value is an object."
     },
     "immutable_spec_fields": {
-      "rule": "Use literal values, NEVER CEL expressions, for fields marked x-kubernetes-validations: self == oldSelf. Using CEL causes permanent FAILED state if the instance spec is ever updated.",
-      "enforcement": "Do not trust the list below — it is a non-exhaustive snapshot. Before writing any spec field that looks like a name or identifier, enumerate the immutable fields from the live CRD: kubectl get crd <plural>.<group> -o json | python3 -c \"import sys,json; c=json.load(sys.stdin); p=c['spec']['versions'][0]['schema']['openAPIV3Schema']['properties']['spec']['properties']; [print(k) for k in p if p[k].get('x-kubernetes-validations')]\"",
+      "rule": "Fields marked x-kubernetes-validations: self == oldSelf cannot change after creation; the ACK CRD rejects any update. (1) A value that is the same for every instance of the RGD MUST be a literal. (2) A per-instance identifier MAY be ${schema.spec.<field>}, alone or concatenated with literals or other schema.spec fields, on both paths, provided: the schema field carries a description marker saying it is create-time-only (e.g. description=\"create-time-only; changing it requires delete and recreate\"), and instance.yaml plus MIGRATION-NOTES.md state that changing it means deleting and recreating the instance. On the Adopt_Path the value reaches the template from the tfstate literal in instance.yaml. (3) NEVER source an immutable field from a sibling's status or any derived/mutable value.",
+      "example_valid": "schema.spec: dbIdentifier: string | required=true description=\"create-time-only; changing it requires delete and recreate\"  ->  template: dbInstanceIdentifier: ${schema.spec.dbIdentifier}   (also valid: krmops-${schema.spec.workshopID}-rds)",
+      "example_invalid": "dbInstanceIdentifier: ${secret.status.ackResourceMetadata.arn}  # sibling status — never",
+      "kro_enforcement": "Whether the installed kro can enforce create-time-only behaviour on an instance schema field is UNVERIFIED (the kro schema docs list required/default/minimum/maximum/enum/pattern/description markers and no immutability marker). Do not emit an immutability marker; rely on the description marker and the delete-and-recreate note.",
+      "enforcement": "Do not trust the list below — it is a non-exhaustive snapshot. Before writing any spec field that looks like a name or identifier, enumerate the immutable fields from the live CRD: kubectl get crd <plural>.<group> -o json | python3 -c \"import sys,json; c=json.load(sys.stdin); p=c['spec']['versions'][0]['schema']['openAPIV3Schema']['properties']['spec']['properties']; [print(k) for k in p if p[k].get('x-kubernetes-validations')]\". Offline, treat the snapshot below as the minimum set and say the list is unverified.",
       "known_immutable_fields": [
         "secretsmanager.services.k8s.aws/Secret.spec.name",
         "rds.services.k8s.aws/DBInstance.spec.dbInstanceIdentifier",
@@ -119,23 +191,59 @@
     },
     "pre_write_crd_field_check": {
       "rule": "Before writing any spec field in a CR template, verify the field exists in the LIVE CRD. If it is absent, do NOT include it — record the omission in MIGRATION-NOTES.md under 'Unsupported TF attributes'.",
-      "rationale": "AWS SDK/API parameters and Terraform lifecycle arguments are not the same set as ACK CRD spec fields. Reading the AWS service docs is NOT sufficient evidence that a field exists in the CRD. Unknown fields in a CR are silently pruned by the API server (structural schema pruning), so kubectl apply --dry-run=server will NOT flag them; in an RGD template kro fails the type check with 'schema not found for field <name>'.",
+      "rationale": "AWS SDK/API parameters and Terraform lifecycle arguments are not the same set as ACK CRD spec fields. Reading the AWS service docs is NOT sufficient evidence that a field exists in the CRD. Whether the API server reports an unknown field depends on the field-validation level: Strict rejects the request (400), Warn (server default) accepts it with a warning, Ignore drops it silently; kubectl chooses the level with --validate (current default strict). So pass --validate=strict to every dry-run AND compare spec keys with the CRD schema explicitly. In an RGD template kro fails the type check with 'schema not found for field <name>'.",
       "command": "kubectl get crd <plural>.<group> -o jsonpath='{.spec.versions[0].schema.openAPIV3Schema.properties.spec.properties}' | python3 -c \"import sys,json; d=json.load(sys.stdin); print(sorted(d.keys()))\"",
       "command_note": "versions[0] is correct for ACK CRDs, which currently ship a single v1alpha1 version. If a CRD ever serves multiple versions, select the one with storage: true instead.",
-      "automated_gate": "scripts/run validate-spec-fields <resources-dir> — checks every spec key in generated CRs against the live CRD and exits non-zero on unknown fields.",
-      "asserting_absence_parse_dont_grep": "When asserting a field is absent from a generated artifact, parse the YAML and check KEYS — never grep raw text. A correct file may legitimately mention an omitted field in a comment explaining the omission, so a text match proves nothing. Observed: all 7 checked fields (recoveryWindowInDays, secretString, skipFinalSnapshot, applyImmediately, availabilityZone among them) initially flagged as PRESENT by a raw-text grep and needed a second pass to confirm they were comment-only. With the comment_budget rule these mentions get rarer but do not disappear — a one-line 'omitted: absent from this CRD' note is exactly the kind of non-obvious constraint the budget still permits.",
+      "automated_gate": "references/validate-all.md with --crds /tmp/crds.json — checks every TOP-LEVEL spec key in generated CRs and ACK RGD templates against the CRD schema and reports CRD-required fields that are missing; exit 1 on errors. Nested keys are not walked. Without --crds it records CHECK_NOT_RUN spec_fields_vs_live_crd and checks only contract-listed absent fields.",
+      "asserting_absence_parse_dont_grep": "When asserting a field is absent from a generated artifact, parse the YAML and check KEYS — never grep raw text. A correct file may legitimately mention an omitted field in a comment explaining the omission (a one-line 'omitted: absent from this CRD' note is allowed by comment_budget), so a text match proves nothing.",
       "known_absent_fields": {
         "_note": "Non-authoritative snapshot (verified 2026-09 against each controller's main branch). The live enumeration above always wins. Controllers add fields over time — never omit a field solely because it appears here without re-checking.",
         "secretsmanager.services.k8s.aws/Secret": {
-          "absent": ["forceDeleteWithoutRecovery"],
-          "version_dependent": ["recoveryWindowInDays"],
-          "note": "forceDeleteWithoutRecovery is not a CRD spec field. recoveryWindowInDays is VERSION-DEPENDENT: added upstream in secretsmanager-controller v1.6.0 (absent at the v1.5.0 tag, present at v1.6.0 — verified by tag diff) and absent on every earlier controller. ENUMERATE THE LIVE CRD before writing it (verified absent on an EKS Auto Mode managed capability cluster in 2026-09). If present, map TF recovery_window_in_days (0 requests immediate deletion via the DeleteSecret ForceDeleteWithoutRecovery parameter). If absent, OMIT it and record it under 'Unsupported TF attributes' — writing it anyway means the API server silently prunes it. Never write this field on the basis of this note alone."
+          "absent": [
+            "forceDeleteWithoutRecovery"
+          ],
+          "version_dependent": [
+            "recoveryWindowInDays"
+          ],
+          "note": "forceDeleteWithoutRecovery is not a CRD spec field. recoveryWindowInDays is VERSION-DEPENDENT: added upstream in secretsmanager-controller v1.6.0 (absent at the v1.5.0 tag, present at v1.6.0 — verified by tag diff) and absent on every earlier controller. ENUMERATE THE LIVE CRD before writing it (verified absent on an EKS Auto Mode managed capability cluster in 2026-09). If present, map TF recovery_window_in_days (0 requests immediate deletion via the DeleteSecret ForceDeleteWithoutRecovery parameter). If absent, OMIT it and record it under 'Unsupported TF attributes' — writing it anyway is rejected under strict field validation or dropped under the warn/ignore levels. Never write this field on the basis of this note alone.",
+          "secret_value_note": "aws_secretsmanager_secret_version folds into the parent Secret's spec.secretString, which on upstream main is a SecretKeyReference {name, namespace, key} (key required) pointing at a Kubernetes Secret, not an inline string (source: offline-crd-snapshot.json). Confirm the field on the installed CRD; omit it and record it if absent. Never inline a secret value."
         },
         "rds.services.k8s.aws/DBInstance": {
-          "absent": ["skipFinalSnapshot", "finalSnapshotIdentifier", "applyImmediately"],
+          "absent": [
+            "skipFinalSnapshot",
+            "finalSnapshotIdentifier",
+            "applyImmediately"
+          ],
           "note": "skipFinalSnapshot and finalSnapshotIdentifier are Terraform deletion-lifecycle arguments with no ACK CRD field. applyImmediately is an AWS API request parameter not exposed in the CRD spec. Omit all three and record them as unsupported TF attributes."
         }
-      }
+      },
+      "verified_nested_shapes": {
+        "_note": "Nested shapes sourced from the upstream controller CRD (helm/crds). Only CRD-sourced shapes belong here; a shape the skill requires but cannot source (DBInstance password SecretKeyReference, AccessEntry accessPolicies) follows unverified_mandated_shapes instead. The live CRD always wins.",
+        "s3.services.k8s.aws/Bucket.spec.encryption": {
+          "shape": "encryption: {rules: [{applyServerSideEncryptionByDefault: {sseAlgorithm: <string>, kmsMasterKeyID: <string>}, bucketKeyEnabled: <bool>}]}",
+          "from_tf": "aws_s3_bucket_server_side_encryption_configuration.rule[].apply_server_side_encryption_by_default.{sse_algorithm,kms_master_key_id}, rule[].bucket_key_enabled",
+          "source": "https://raw.githubusercontent.com/aws-controllers-k8s/s3-controller/main/helm/crds/s3.services.k8s.aws_buckets.yaml"
+        },
+        "s3.services.k8s.aws/Bucket.spec.tagging": {
+          "shape": "tagging: {tagSet: [{key: <string>, value: <string>}]} (the Bucket spec has no top-level tags field)",
+          "from_tf": "aws_s3_bucket.tags / tags_all",
+          "source": "https://raw.githubusercontent.com/aws-controllers-k8s/s3-controller/main/helm/crds/s3.services.k8s.aws_buckets.yaml"
+        },
+        "ec2.services.k8s.aws/SecurityGroup.spec.ingressRules": {
+          "shape": "ingressRules / egressRules: [{fromPort: <int>, toPort: <int>, ipProtocol: <string>, ipRanges: [{cidrIP, description}], ipv6Ranges: [{cidrIPv6, description}], prefixListIDs: [{description, prefixListID}], userIDGroupPairs: [{description, groupID, groupName, groupRef: {from: {name, namespace}}, userID, vpcID, vpcPeeringConnectionID}]}]",
+          "from_tf": "aws_security_group ingress/egress blocks, aws_security_group_rule, aws_vpc_security_group_ingress_rule / egress_rule (from_port, to_port, ip_protocol/protocol, cidr_blocks -> ipRanges[].cidrIP, source_security_group_id -> userIDGroupPairs[].groupID)",
+          "source": "https://raw.githubusercontent.com/aws-controllers-k8s/ec2-controller/main/helm/crds/ec2.services.k8s.aws_securitygroups.yaml"
+        },
+        "ec2.services.k8s.aws/RouteTable.spec.routes": {
+          "shape": "routes: [{destinationCIDRBlock: <string>, gatewayID | gatewayRef | natGatewayID | natGatewayRef | transitGatewayID | vpcEndpointID | vpcPeeringConnectionID: <target>}] (full item key list: offline-crd-snapshot.json)",
+          "from_tf": "aws_route_table route blocks and aws_route (destination_cidr_block, gateway_id, nat_gateway_id, transit_gateway_id, vpc_endpoint_id, vpc_peering_connection_id)",
+          "source": "https://raw.githubusercontent.com/aws-controllers-k8s/ec2-controller/main/helm/crds/ec2.services.k8s.aws_routetables.yaml"
+        }
+      },
+      "unverified_mandated_shapes": "When the skill itself mandates a nested shape that no CRD source confirms (e.g. a DBInstance master password as a SecretKeyReference {name, key, namespace}, AccessEntry accessPolicies) and no CRD is available, write the standard ACK shape, mark it unverified (on files of ~2 KB or more one short '# VERIFY' comment; on smaller files the rekoncile.io/tf-attributes annotation instead, per comment_budget.small_files), and list it under decisions.json needs_attention and MIGRATION-NOTES section 8. Never write such a shape silently. SecurityGroup rule items are CRD-sourced now (verified_nested_shapes).",
+      "offline_rule": "No kubectl or unreachable cluster: CRD field NAMES follow the tiered evidence chain in references/crd-field-enumeration.md section Evidence chain. Tier 1 (authoritative, written): the live CRD; references/offline-crd-snapshot.json 'fields' (written when the Terraform input sets them); verified_nested_shapes; known_openapi_required_by_kind; when the network is reachable, the upstream helm/crds YAML for that Kind (https://raw.githubusercontent.com/aws-controllers-k8s/<service>-controller/main/helm/crds/<group>_<plural>.yaml), recorded as 'upstream main, installed version may differ'. Tier 2 (written, marked unverified): a field name shown in a shipped example code block, or a field shape confirmed on sibling Kinds of the same controller (e.g. ec2 tags [{key, value}] on VPC/Subnet/NATGateway/RouteTable/SecurityGroup/InternetGateway/ElasticIPAddress), and the shapes in unverified_mandated_shapes; mark it unverified (one '# VERIFY' line on files of ~2 KB or more, else the rekoncile.io/tf-attributes annotation) and list it under decisions.json needs_attention and MIGRATION-NOTES section 8. Tier 3 (omitted): anything with no support in any shipped reference; list it under 'Unsupported TF attributes', put the candidate field list in MIGRATION-NOTES section 8, and add a Needs Attention entry saying the CR may be non-functional until verified. Never guess a CRD field name by transforming a Terraform attribute name (aws_internet_gateway vpc_id is spec.vpc, not vpcID). A user or task request to write a field with no tier 1 or tier 2 support is surfaced under Needs Attention with the verify command (kubectl get crd <plural>.<group> -o json) instead of written; a narrower explicit field list from the operator is honoured and flagged. A fetch refused by the environment's tool policy counts as 'network unreachable': record the step as 'blocked' so the operator re-runs it elsewhere. Repository prose (README 'expected omissions') does not override this chain; an executable repository checker does bind. CRD-required fields bind on both paths: known_openapi_required_by_kind plus the 'required' lists of the snapshot file cover exactly the Kinds they list; any other Kind means 'required fields unknown offline' and validate-all warns.",
+      "offline_spec_field_snapshot_file": "references/offline-crd-snapshot.json (same directory as this contract). Per-Kind plural, required, immutable, spec fields with types, status fields and source URL, read from the upstream main-branch helm/crds YAML. validate-all loads it from the contract's directory.",
+      "cross_resource_values": "A field whose Terraform value embeds another resource's ARN/URL (Queue redrivePolicy JSON with the DLQ ARN, a Lambda environment variable holding a queue URL) is written as a mixed-text template or CEL concatenation of the sibling's status (e.g. '{\"deadLetterTargetArn\":\"${deadLetterQueue.status.queueARN}\",\"maxReceiveCount\":5}'), never dropped and never a recomputed literal, so the kro ordering edge survives. Cycle exception: references/kro/rgd-reference.md 'Breaking a reference cycle'."
     },
     "readyWhen_scope": {
       "rule": "A resource's readyWhen MUST reference ONLY that same resource, by its own id. It MUST NOT reference another resource id or schema. kro validates this at RGD creation and rejects cross-resource readyWhen with 'references unknown identifiers: [<other-id>]'.",
@@ -145,7 +253,8 @@
         "valid": "readyWhen: [\"${iamPolicy.status.?ackResourceMetadata.arn.orValue(\\\"\\\") != \\\"\\\"}\"]  # own id only",
         "invalid": "readyWhen: [\"${secret.status.ackResourceMetadata.arn != \\\"\\\"}\"]  # references sibling 'secret' -> rejected"
       },
-      "source": "https://kro.run/docs/concepts/rgd/resource-definitions/readiness/ and https://kro.run/docs/concepts/rgd/dependencies-ordering/"
+      "source": "https://kro.run/docs/concepts/rgd/resource-definitions/readiness/ and https://kro.run/docs/concepts/rgd/dependencies-ordering/",
+      "sibling_identifiers": "When a template needs a sibling's identifier (name, subnet group name, SG id, role name/ARN), reference the sibling (${<sib>.spec.name} or ${<sib>.status...}) instead of recomputing the literal string. kro infers ordering only from references, so a recomputed literal creates no edge and validate-all cannot detect the missing edge. Sibling status references in template spec fields are expected; only readyWhen is scope-limited. Cycle exception: when sibling references in both directions would form a cycle (kro docs: cycles fail RGD static validation with 'circular dependency detected' [cite: https://kro.run/docs/concepts/rgd/static-type-checking/]; not observed here), build exactly ONE side's name-deterministic ARN (SQS/SNS/S3) from schema.spec parts with .format() and record it in needs_attention (references/kro/rgd-reference.md 'Breaking a reference cycle'; untested on a live kro)."
     },
     "adoption_fields_templating": {
       "rule": "CEL interpolation inside services.k8s.aws/adoption-fields IS SUPPORTED and is the intended pattern for an adopt-mode RGD. Example: services.k8s.aws/adoption-fields: '{\"vpcID\":\"${schema.spec.vpcID}\"}'",
@@ -159,17 +268,23 @@
       "rationale": "ACK reconciles spec against live state. An invented value causes drift detection → ACK attempts to mutate the live AWS resource to match."
     },
     "comment_budget": {
-      "rule": "Comments MUST NOT exceed ~10% of a generated file's bytes.",
-      "allowed": "A <=3-line header naming the targeted KRO/ACK version, and ONE short line where a value's provenance or a constraint is genuinely non-obvious (an immutable field kept literal; a field deliberately omitted because it is absent from the live CRD; a consolidated child's TF origin).",
-      "not_allowed": "ASCII separator/banner blocks; multi-line per-resource preambles; restating the phase narrative, the adoption-policy semantics, or anything already in report.html / MIGRATION-NOTES.md. Provenance belongs in the rekoncile.io/{from-tf-address,tf-attributes} annotations — which are load-bearing and machine-readable — not in prose beside them.",
-      "rationale": "Generated YAML is emitted serially on one agent's critical path, so comment bytes are wall-clock. Measured: rgd.yaml at 35% comments (6,008 of 17,223 B) inside an 82-second single write, with the same content already rendered in two other artifacts — that one file was 1.9x the size of all seven rendered CRs combined. The skill already forbids duplicating the decision record between MIGRATION-NOTES.md and decisions.json; this extends the same rule to the YAML, where the narrative was reappearing a third time."
+      "rule": "SINGLE SOURCE OF TRUTH for comments in generated YAML (SKILL.md, comment-budget-check.md, rgd-contracts.md and validate-all.md only summarise it). In rgd.yaml, every resources/*.yaml AND every instance*.yaml (instance.yaml, instance-<env>.yaml alike), comment bytes MUST NOT exceed 10% of the file's bytes; 10% is the enforced limit; ~8% is a safety margin against method or rounding differences, not a second limit.",
+      "scope": "rgd.yaml, resources/*.yaml and every file whose basename starts with 'instance' and ends with '.yaml'. MIGRATION-NOTES.md and report.html are not YAML and are out of scope.",
+      "instance_files": "Comments in instance*.yaml are OPTIONAL. At most one short (<= ~40-60 chars) trailing comment per spec literal, and only where the key does not make the TF variable/address obvious. Whole-line comments are forbidden. The 10% ratio applies; when a file is over budget, drop comments first.",
+      "small_files": "Any YAML file under ~2 KB: zero optional comments. A mandated note (# VERIFY on a version-dependent primitive or unverified shape, create-time-only, CRD-required minimum, omit() gate) goes instead into the rekoncile.io/tf-attributes annotation, the schema field's description= marker, or decisions.json needs_attention (with MIGRATION-NOTES section 6/8); cross-RGD placeholder provenance goes in the schema description= or MIGRATION-NOTES, never a trailing instance comment. Measured: a ~100 B comment on a ~1 KB file alone exceeds 10%. Files of ~2 KB or more may carry the one-line note. Re-measure after every comment edit. Files under 2048 B: any comment other than the one-line kro version header fails (the pinned comment-budget procedure prints FAIL). Files of 2 KB or more: over 10% fails; a comment within budget does not.",
+      "repo_checker": "If the repository ships its own output checker (e.g. a check script referenced in its README), read it before authoring and satisfy the stricter of the two rules.",
+      "algorithm": "For each line: comment bytes = UTF-8 bytes from the first '#' that starts a YAML comment (at line start or after a space/tab, and not inside a single- or double-quoted string) to the end of the line, newline excluded. Ratio = sum over all lines / total file bytes. Lines inside block scalars are measured the same way.",
+      "command": "Run the python3 command template in references/comment-budget-check.md over rgd.yaml, resources/*.yaml and instance*.yaml; it prints per-file bytes and ratio and exits 1 if any file is over 10%, a file under 2048 B carries any comment besides the one-line kro header, or an instance file has a whole-line comment.",
+      "allowed": "The one-line kro version header '# Generated for kro <api> (target controller image: kro <v>)' on every rgd.yaml (mandatory; it counts toward the 10%), the VERIFY/Detect header lines only when the RGD emits a version-dependent primitive (forEach, omit(), externalRef selectors) and the file is ~2.5 KB or more (smaller: the rekoncile.io/tf-attributes annotation and MIGRATION-NOTES section 8), and, on files of ~2 KB or more, ONE short line where a value's provenance or a constraint is genuinely non-obvious (a create-time-only field; a field deliberately omitted because it is absent from the live CRD; a consolidated child's TF origin; a # VERIFY note on a version-dependent primitive). Smaller files: see small_files.",
+      "not_allowed": "ASCII separator/banner blocks; multi-line per-resource preambles; restating the phase narrative, the adoption-policy semantics, or anything already in report.html / MIGRATION-NOTES.md. Per-field '#' comment runs in schema blocks or instance files: schema provenance goes in the field's description= marker, cross-module placeholder explanations go in MIGRATION-NOTES.md.",
+      "rationale": "Readability: reviewers read the YAML to see what will be applied, and prose comments duplicate report.html and MIGRATION-NOTES.md. Provenance belongs in the machine-readable rekoncile.io/{from-tf-address,tf-attributes} annotations, not in comments beside them."
     },
     "omission_is_not_destructive": {
       "rule": "KRO applies every rendered template via server-side apply ONLY. A field the template omits is NOT stripped — KRO can only remove fields it previously owned. Do NOT claim an ACK sync-and-delete path is triggered by template omission without naming what actually sets the field to empty.",
       "verified_kro": "kro @ 0e8582fd9307bcdba6fe5d6b34becd3f41f4590a (main, 2026-09-24). Every write to a rendered template is server-side apply: ssaApply (pkg/graphengine/executor/simple.go:1603, `Patch(ctx, obj, client.Apply, opts...)`) called from applyTemplateObject (simple.go:2166) with FieldManager 'kro.run/applyset' and force=true. The desired object is a DeepCopy of the template with CEL results written only at compiler-recorded paths — never merged with the live object, never round-tripped through a typed struct, never schema-defaulted. Two render-path passes (cleanOmitSentinels, cleanPendingValues) DELETE placeholder keys rather than nulling them, so an omitted field is absent from the apply body and never enters kro's managedFields entry. Templates are re-applied unchanged on resync (default ~10h) with a byte-identical body, so ownership never transitions owned->absent, which is the only thing that triggers SSA deletion. Zero .Update() calls on rendered child resources in pkg/controller/instance/ or pkg/graphengine/ outside tests.",
       "verified_ack": "aws-controllers-k8s/runtime @ 26e42fd9135662cec2d54cef2df74b55c6bafc4f (main, 2026-09-16). THE MECHANISM IS THE SPEC BACKFILL, NOT AN UNREACHABLE CODE PATH — do not restate it as 'the runtime never calls updateResource', which is false. The adoption gate is one line at reconciler.go:592 (`NeedAdoption(desired) && !r.rd.IsManaged(desired) && FeatureGates.IsEnabled(ResourceAdoption)`); the adopt arm is 673-685; 595-601 is only the `if !needAdoption { adoptionPolicy = \"\" }` normalization and contains no call to patchResourceMetadataAndSpec. Sync is an if/else-if chain, so reconcile #1 structurally skips updateResource, but the adopt arm does NOT return — and on reconcile #2 the persisted adopted annotation makes NeedAdoption() false, the policy is blanked, and execution DOES reach updateResource. What makes that safe: patchResourceMetadataAndSpec (adopt arm) patches the SPEC OF THE STORED KUBERNETES OBJECT with the ReadOne-observed values, so on reconcile #2+ both delta sides derive from the same ReadOne projection, the spec delta is empty, and rm.Update is never invoked. Safety rests on a SUCCESSFUL BACKFILL PATCH — see backfill_failure_race. Cite by symbol name, not line number: these numbers rot, and line-number rot is exactly how this claim previously came to be stated via a mechanism its own citation did not support.",
       "consequence": "Because the adopt-path backfill makes the ACK controller the field owner of live-populated spec fields (tags, ingressRules/egressRules, policies), a KRO template that omits them is a genuine no-op. Populating them anyway is prudent, self-documenting, prevents Terraform drift during co-management, AND mitigates the backfill_failure_race below — but under adoption-policy: adopt it is NOT preventing a strip.",
-      "how_to_reason": "A destructive-on-omit claim needs BOTH halves: (1) the controller's sync path deletes live-minus-desired, AND (2) something persistently presents the field as empty desired state. Half (1) is common across ACK controllers and is NOT worth researching — do not spawn an agent for it (see SKILL.md § Parallel Phase A, 'Do NOT audit destructive-reconcile-on-omit'). Half (2) is the deciding half: NOT satisfied by adoption-policy: adopt (spec backfill, above) nor by KRO (SSA, above); IS satisfied by adopt-or-create and by the backfill-failure race below. Verify half (2) before warning the operator; overstating it has previously driven both a wrong Decision_Summary and an unnecessary multi-minute research agent.",
+      "how_to_reason": "A destructive-on-omit claim needs BOTH halves: (1) the controller's sync path deletes live-minus-desired, AND (2) something persistently presents the field as empty desired state. Half (1) is common across ACK controllers and is not worth re-researching. Half (2) is the deciding half: NOT satisfied by adoption-policy: adopt (spec backfill, above) nor by KRO (SSA, above); IS satisfied by adopt-or-create and by the backfill-failure race below. Verify half (2) before warning the operator; overstating it produces wrong Decision_Summary items.",
       "backfill_failure_race": "REAL FAILURE MODE, and the reason the guidance to enumerate children is more than cosmetic. setResourceManagedAndAdopted issues its OWN patch persisting the finalizer + adopted annotation, and only AFTERWARDS does the adopt arm patch the spec backfill. The metadata+spec patch has NO conflict retry (unlike patchStatus, which uses retry.RetryOnConflict). If the backfill patch fails — transient API error, 409 from a concurrent writer, webhook rejection — the CR is left adopted+managed in etcd with the user's sparse spec. On the next reconcile NeedAdoption is false, the policy is blanked, updateResource runs, the spec delta IS different, and ACK pushes empty/nil values for every omitted field. Narrow race, not the common case, but it is the concrete reason to enumerate tags and consolidated children in adopt CRs rather than relying on the backfill.",
       "adopt_or_create_exception": "SCOPE LIMIT: everything above applies to adoption-policy: adopt. It does NOT apply to adopt-or-create, which NEVER backfills the spec. Under that policy only the STATUS is taken from the populated object ('here we assume the spec fields are provided in the spec'), and when ReadOne succeeds the arm marks the resource managed+adopted and requeues WITHOUT calling patchResourceMetadataAndSpec. On the requeue the policy is blanked and updateResource runs against the user's declared spec — satisfying half (2), so a rule-less or tag-less spec DOES drive syncSGRules -> Revoke* and DeleteTags. Use adoption-policy: adopt for brownfield adoption; if adopt-or-create is ever justified, the spec MUST fully enumerate live rules and tags. Related: adding adoption-policy: adopt to an ALREADY-managed CR never triggers adoption at all (the gate requires !IsManaged), so no backfill happens and the normal update path runs on the first reconcile.",
       "kro_force_inverse_risk": "THE INVERSE RISK, equally important: because the instance path applies with force=true and ConflictDetection=false, any field the template DOES mention is force-stolen from the ACK controller's field manager and reasserted on every reconcile including the ~10h resync, with NO conflict surfaced. force=true does not extend ownership to unmentioned fields (it only resolves conflicts for fields in the apply body), but for fields both ACK and KRO write, expect silent flip-flop rather than an error. Consequence for adopt RGDs: enumerate live values accurately, because whatever you put in the template WILL win repeatedly.",
@@ -178,7 +293,6 @@
       "feature_gate": "ResourceAdoption is Beta with Enabled: true in the runtime's defaultACKFeatureGates — ON BY DEFAULT. Do NOT flag it to the operator as an unverifiable risk; that is overcautious. It can still be explicitly disabled, in which case adoption annotations are ignored and the CR is treated as a CREATE."
     }
   },
-
   "naming_conventions": {
     "_rationale": "All names derived algorithmically from the ACK Kind — no static per-TF-type table needed. Guarantees workshop doc commands match generated output regardless of stack.",
     "cr_metadata_name": {
@@ -192,6 +306,11 @@
         "Secret": "rds-webapp-adopt-secret",
         "Role": "rds-webapp-adopt-role",
         "Policy": "rds-webapp-adopt-policy"
+      },
+      "scope": {
+        "adopt": "Adopt_Path CRs: the static pattern <migration-name>-<kind-kebab-case> (examples above).",
+        "create": "Create_Path RGD templates: ${schema.spec.<nameField>}-<kind-kebab-case> from Phase 2 onward (a fixed name makes a second instance collide on the same Kubernetes object); resources/*.yaml show that name resolved with the instance.yaml example value.",
+        "adopt_multi_instance": "An adopt RGD backing several module instances: ${schema.metadata.name}-<suffix> (references/rgd-contracts.md section 8c)."
       }
     },
     "resource_filename": {
@@ -242,10 +361,19 @@
       "aws_iam_policy.arn": "iamPolicyARN",
       "aws_db_instance.identifier": "dbIdentifier",
       "aws_eks_pod_identity_association.association_id": "podIdentityID",
-      "aws_eks_pod_identity_association.cluster_name": "clusterName"
+      "aws_eks_pod_identity_association.cluster_name": "clusterName",
+      "_scope": "Only the TF attributes listed here get dedicated schema fields; other names stay inline ${schema.spec.<existing>} concatenations (e.g. ${schema.spec.appName}-worker)."
+    },
+    "same_kind_multiples": {
+      "rule": "For N>1 CRs of one Kind in one RGD, derive one token per CR from its role or Terraform resource name and use it identically for the schema field, resource id, CR name and filename. Log each derived name in decisions.json.",
+      "schema_field": "camelCase role (or TF resource key) prepended to the canonical name with its first letter capitalised: iamRoleName -> nodeIamRoleName; smSecretName -> ledgerDbSmSecretName (prepend form validated; other forms untested, not forbidden)",
+      "resource_id": "distinct camelCase ids, e.g. queue and deadLetterQueue; nodeRole and clusterRole",
+      "cr_metadata_name": "<prefix per cr_metadata_name.scope>-<role>-<kind-kebab-case>",
+      "resource_filename": "kebab-case of the resource id (the render-resources procedure writes it): choose ids so kebab(id) reads <role>-<kind>, e.g. nodeRole -> node-role.yaml, deadLetterQueue -> dead-letter-queue.yaml; an unprefixed member id (queue) yields queue.yaml",
+      "untested": "Whether the unprefixed canonical name collides was not tested; nested-object schema alternatives were not tried. Neither is forbidden.",
+      "no_canonical_entry": "When the attribute has no canonical_schema_spec_field_names entry (e.g. three SQS queue names), use <roleToken><Attr> (orderQueueName, dlqQueueName) with the role token identical across schema field, resource id, CR name and filename. A CR metadata.name concatenating several schema.spec fields (${schema.spec.project}-${schema.spec.workspace}-queue) is acceptable; note it under Needs Attention. Validated defaults, not exclusive schemes."
     }
   },
-
   "adoption_fields_by_kind": {
     "_reference": "references/ack/adoption/adoption-patterns.md § Adoption Fields",
     "s3.services.k8s.aws/Bucket": "{\"name\": \"<bucket>\"}",
@@ -271,52 +399,63 @@
     "rds.services.k8s.aws/DBSubnetGroup": "{\"name\": \"<name>\"}",
     "rds.services.k8s.aws/DBParameterGroup": "{\"name\": \"<name>\"}",
     "secretsmanager.services.k8s.aws/Secret": "{\"name\": \"<secret-name>\", \"id\": \"<secret-arn>\"}",
-    "eks.services.k8s.aws/PodIdentityAssociation": "{\"associationID\": \"<id>\", \"clusterName\": \"<cluster>\"}"
+    "eks.services.k8s.aws/PodIdentityAssociation": "{\"associationID\": \"<id>\", \"clusterName\": \"<cluster>\"}",
+    "_eks_non_cluster_kinds_note": "UNVERIFIED: references/known-limitations.md records one observation on eks-controller v1.14.0 where PodIdentityAssociation (and reportedly Addon, Nodegroup, AccessEntry, FargateProfile) adopt CRs got no status or events; the controller may ignore adoption annotations for non-Cluster Kinds depending on its version. The keys above are the controller's annotation lookup keys. Author them as adopt CRs and raise the installed-version question at the Phase 2 checkpoint; recreating instead of adopting is an operator decision, and a CR without adoption annotations under adopt/ is an error in references/validate-all.md."
   },
-
   "consolidation_rules": {
     "_purpose": "TF resources that ACK folds into a parent CR. Do NOT emit as separate CRs.",
-    "aws_iam_role_policy_attachment": "NEVER skip silently. Extract `policy_arn` from the attachment resource and populate `spec.policies: [<policy_arn>]` on the parent Role CR. The iam-controller's syncManagedPolicies detach path is real: Role.spec.policies is fully declarative, and a managed policy attached in AWS but absent from the array is detached. Adoption does not trigger it — under adoption-policy: adopt the runtime backfills the ReadOne-observed spec into the CR, so later reconciles compare ReadOne against ReadOne and the spec delta is empty; see rgd_template_rules.omission_is_not_destructive.verified_ack, and note backfill_failure_race and adopt_or_create_exception there. So populate it because it is prudent, self-documenting, prevents Terraform drift during co-management, and mitigates that race — NOT because an immediate detach is pending. Do NOT describe omission as causing immediate permission loss under adoption-policy: adopt.",
-    "aws_route_table_association": "Merged into ec2/RouteTable.spec.associations (or reference the RouteTable from Subnet, controller-dependent).",
+    "aws_iam_role_policy_attachment": "NEVER skip silently. Extract `policy_arn` from the attachment resource and populate `spec.policies: [<policy_arn>]` on the parent Role CR. The iam-controller's syncManagedPolicies detach path is real: Role.spec.policies is fully declarative, and a managed policy attached in AWS but absent from the array is detached. Adoption does not trigger it — under adoption-policy: adopt the runtime backfills the ReadOne-observed spec into the CR, so later reconciles compare ReadOne against ReadOne and the spec delta is empty; see rgd_template_rules.omission_is_not_destructive.verified_ack, and note backfill_failure_race and adopt_or_create_exception there. So populate it because it is prudent, self-documenting, prevents Terraform drift during co-management, and mitigates that race — NOT because an immediate detach is pending. Do NOT describe omission as causing immediate permission loss under adoption-policy: adopt. Create_Path with the Policy as a sibling CR in the same RGD: spec.policies: [\"${<policyId>.status.ackResourceMetadata.arn}\"] (gives kro an ordering edge). Default (assumption): spec.policies for both literal ARNs and sibling Policies; spec.policyRefs (from.name) also exists in the Role CRD and is used only when the operator asks for it. Neither variant is cluster-verified, so always list the binding under decisions.json needs_attention. Policy documents are copied verbatim from tfstate/HCL into Policy.spec.policyDocument (JSON string), never authored or widened.",
+    "aws_route_table_association": "Merged into the associated ec2/Subnet.spec.routeTables[] (route table ID, e.g. ${privateRouteTable.status.routeTableID}) or Subnet.spec.routeTableRefs[] (from.name). On upstream main RouteTable has no spec.associations (status-only) [source: offline-crd-snapshot.json]. A gateway association (gateway_id instead of subnet_id) has no spec field in either CRD on main: list it as unsupported with that reason.",
     "aws_security_group_rule": "Merged into ec2/SecurityGroup.spec.{ingressRules,egressRules}. There is NO standalone rule Kind in ec2-controller — verified against main: 20 CRDs in config/crd/bases, none is SecurityGroupRule, and there is no pkg/resource/security_group_rule package. A SecurityGroupRule Go type does exist but is status-only, surfaced read-only as SecurityGroup.status.rules[]; do not mistake it for an adoptable Kind. Still verify per-controller for other services. Enumerate BOTH rule directions from tfstate: the ec2-controller's syncSGRules revoke path is real, but under adoption-policy: adopt the spec backfill means omission does not sever live rules — see rgd_template_rules.omission_is_not_destructive, including backfill_failure_race and adopt_or_create_exception. Enumerate because it is prudent and keeps the first reconcile delta-free, NOT to avert an immediate revoke.",
     "aws_vpc_security_group_ingress_rule": "Same as above.",
     "aws_vpc_security_group_rules_exclusive": "Same as above.",
     "aws_s3_bucket_public_access_block": "Merged into s3/Bucket.spec.publicAccessBlock.",
-    "aws_s3_bucket_server_side_encryption_configuration": "Merged into s3/Bucket.spec.serverSideEncryptionConfiguration.",
+    "aws_s3_bucket_server_side_encryption_configuration": "Merged into s3/Bucket.spec.encryption.rules[] (applyServerSideEncryptionByDefault.{sseAlgorithm,kmsMasterKeyID}, bucketKeyEnabled). There is no serverSideEncryptionConfiguration field in the Bucket CRD. Verified shape: rgd_template_rules.pre_write_crd_field_check.verified_nested_shapes.",
     "aws_s3_bucket_versioning": "Merged into s3/Bucket.spec.versioning.",
     "aws_s3_bucket_policy": "Merged into s3/Bucket.spec.policy (JSON string).",
     "aws_ec2_tag": "Merged into target resource's spec.tags list.",
-    "aws_route": "Merged into ec2/RouteTable.spec.routes[]. Note: apigatewayv2/Route is unrelated to VPC routes."
+    "aws_route": "Merged into ec2/RouteTable.spec.routes[]. Note: apigatewayv2/Route is unrelated to VPC routes.",
+    "aws_secretsmanager_secret_version": "Folds into the parent secretsmanager/Secret spec.secretString: a SecretKeyReference {name, namespace, key} referencing a Kubernetes Secret on upstream main (offline-crd-snapshot.json). Confirm on the installed CRD; omit if absent. Never write the secret value into any generated file.",
+    "aws_sqs_queue_redrive_policy": "Merged into the source sqs/Queue.spec.redrivePolicy (JSON string; the DLQ ARN as ${<dlqId>.status.queueARN}). Never a separate CR.",
+    "aws_sqs_queue_redrive_allow_policy": "Merged into the DLQ sqs/Queue.spec.redriveAllowPolicy (JSON string). If it closes a reference cycle with the source queue's redrivePolicy, see references/kro/rgd-reference.md 'Breaking a reference cycle'."
   },
-
   "tf_only_pseudo_resources": [
     "aws_default_network_acl",
     "aws_default_route_table",
     "aws_default_security_group",
     "null_resource",
     "time_sleep",
-    "aws_eks_access_policy_association"
+    "aws_eks_access_policy_association",
+    "random_password",
+    "random_string",
+    "random_id"
   ],
-
   "grounding_loop": {
-    "_purpose": "Every Phase B subagent runs this loop before returning success.",
-    "steps": [
-      "1. Author rgd.yaml + instance.yaml + resources/*.yaml.",
-      "2. ./scripts/run validate-manifest --dir <resources> --mode <mode> --format json",
-      "3. ./scripts/run validate-cel <rgd>/rgd.yaml --format json",
-      "4. If any severity=error: re-author the offending resource, go to step 2.",
-      "5. Return success only after both validators return 0 errors OR 3 attempts have been made."
-    ],
-    "max_attempts": 3,
-    "escalation": "If attempts_needed >= 3 with unresolved errors, main skill surfaces to operator at Phase 4 checkpoint.",
-    "gate_commands_are_pre_supplied": "Your fan-out prompt contains the exact, copy-paste-ready command line for every gate you must run. Do NOT read scripts/*.py source to work out invocation syntax — if a command is missing from your prompt, that is a defect in the prompt, not a research task for you. Reading a helper script is warranted ONLY when you are authoring a JSON input file that the script consumes (e.g. decisions.json for render_report.py), never to run a validator.",
-    "passed_gate_is_final": "When a gate returns zero severity=error findings, you are DONE. Do not re-read or re-inspect the file to 'confirm' — the validator's exit code IS the confirmation. Re-running a passed gate is duplicated work on the critical path."
+    "_purpose": "Validation run at every checkpoint that produced YAML, then re-run after every fix until no severity=error finding remains.",
+    "phase_2": "references/validate-all.md after writing each <out>/<mode>/<rgd>/resources/ directory: python3 /tmp/tfmig/validate_all.py --output <out> --modes <mode> --contract <skill-root>/references/authoring-contract.json [--crds /tmp/crds.json --context <ctx>] (missing rgd.yaml/instance.yaml are warnings at this point)",
+    "phase_3": "same command after writing rgd.yaml (adds template keys, readyWhen, canonical schema names, comment ratio; ${} termination and CEL compile run on every document), plus the references/validate-all.md section 10b RGD-level reference check (unknown ids, RGD-level cycles, includeWhen-gated references)",
+    "phase_4": "render resources/*.yaml with references/render-resources.md, then the same command over every requested mode, section 10b and the section 9 coverage diff; exit 0 required, and VALIDATION MODE: full required before claiming CRD-field validity",
+    "evidence_rule": "A check that could not run is not a pass. validate-all exit 0 is evidence of CRD-field validity ONLY when it printed VALIDATION MODE: full (server dry-run with --validate=strict and the spec-field check against a live CRD file both ran). Otherwise record every CHECK_NOT_RUN line, with the full-mode re-run command, under MIGRATION-NOTES '## 8. Validation limitations'.",
+    "on_error": "Re-author only the offending file/RGD, then re-run the same gate. Unresolved errors block the Phase_Checkpoint and are surfaced to the operator.",
+    "before_every_run": "Delete stray editor backups first, immediately before every validate-all run and every final grep: find <out> \\( -name '*.bak' -o -name '*~' -o -name '*.orig' \\) -delete (partial edits leave sibling *.bak files that validate-all reports as errors). Record validation commands with absolute paths (--contract /abs/path/references/authoring-contract.json)."
   },
-
   "capability_role_trust_policy": {
     "_derived_from": "Terraform/examples/rekoncile-demo/addons.tf",
-    "principal": {"Service": "capabilities.eks.amazonaws.com"},
-    "actions": ["sts:AssumeRole", "sts:TagSession"],
+    "principal": {
+      "Service": "capabilities.eks.amazonaws.com"
+    },
+    "actions": [
+      "sts:AssumeRole",
+      "sts:TagSession"
+    ],
     "note": "EKS capability roles use a DIFFERENT trust relationship from cluster (eks.amazonaws.com) and node (ec2.amazonaws.com) roles. Every dedicated capability role must use this trust policy."
+  },
+  "out_of_scope_providers": {
+    "prefixes": [
+      "kubernetes_",
+      "helm_"
+    ],
+    "classification": "out of scope: native Kubernetes (stays in Terraform/kubectl)",
+    "rule": "Every such resource block is still listed: decisions.json unsupported[] with this reason, and MIGRATION-NOTES section 6. Never omit silently."
   }
 }

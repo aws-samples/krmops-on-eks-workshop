@@ -55,7 +55,7 @@ resource "aws_s3_bucket" "this" {
 | arguments | `bucket = ...`, `tags = ...` | Become the ACK CR spec fields (full spec, no adoption lookup) |
 | `count` / `for_each` | meta-argument | Multiple instances → KRO `forEach` (see rgd-reference) |
 
-**Filter:** only process AWS provider resource types (`aws_*`). Resource types with no ACK equivalent are recorded as unsupported in the output summary (Req 4.7). On the Create_Path, ALL resources with ACK equivalents are included (VPCs, subnets, EKS clusters — everything). Class A exclusions only apply to the Adopt_Path.
+**Filter:** only generate ACK CRs for AWS provider resource types (`aws_*`). Every other resource block is still classified and listed: `kubernetes_*`/`helm_*` as "out of scope: native Kubernetes (stays in Terraform/kubectl)", TF-only pseudo-resources (`random_password`, `null_resource`, …) as unsupported with a reason. Resource types with no ACK equivalent are recorded as unsupported in the output summary (Req 4.7). On the Create_Path, ALL resources with ACK equivalents are included (VPCs, subnets, EKS clusters — everything). Class A exclusions only apply to the Adopt_Path.
 
 > Unlike `tfstate` (where you read realized `attributes`), here you read the **argument expressions**. Values may be literals, `var.*` references, `local.*` references, `data.*` references, or interpolations — resolve these when populating the ACK spec.
 

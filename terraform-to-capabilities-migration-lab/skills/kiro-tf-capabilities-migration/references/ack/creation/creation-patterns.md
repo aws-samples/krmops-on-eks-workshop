@@ -286,9 +286,8 @@ API Gateway assumes the role → the role allows `lambda:InvokeFunction` → inv
             "Action": "sts:AssumeRole"
           }]
         }
-      policyRefs:
-        - from:
-            name: "${schema.spec.appName}-apigw-invoke-policy"
+      policies:
+        - "${apigwInvokePolicy.status.ackResourceMetadata.arn}"   # policyRefs is an alternative; flag in needs_attention
 
 # 3. Integration with credentials set to the invoke role ARN
 - id: myIntegration

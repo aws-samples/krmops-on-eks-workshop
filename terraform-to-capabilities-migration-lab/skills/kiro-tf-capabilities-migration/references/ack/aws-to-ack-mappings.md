@@ -91,16 +91,34 @@ Use this table as a **starting point** to map it to the ACK apiVersion, Kind, an
 - `aws_iam_policy.policy` → ACK Policy `spec.policyDocument`
 - `aws_iam_role_policy` (inline) → ACK Role `spec.inlinePolicies` (map of name→document)
 
-**⚠️ Create_Path: Use `policyRefs` (NOT `policies`) for role-policy binding in KRO RGDs:**
-- `spec.policies` accepts a list of literal ARN strings — these must be known at creation time
-- `spec.policyRefs` uses ACK cross-resource references (`from.name`) — ACK resolves the Policy CR's ARN asynchronously
-- In a KRO RGD, CEL expressions in `spec.policies` may not resolve correctly because KRO renders templates at creation time. Use `policyRefs` instead:
+**Create_Path: binding a Role to a Policy in a KRO RGD.** The upstream iam-controller Role CRD
+defines both `spec.policies` (array of string ARNs) and `spec.policyRefs` (ACK cross-resource
+references) [cite: https://raw.githubusercontent.com/aws-controllers-k8s/iam-controller/main/helm/crds/iam.services.k8s.aws_roles.yaml].
+The binding rule (same as SKILL.md Phase 2 and `authoring-contract.json` → `consolidation_rules`):
+- Literal ARN (AWS-managed or pre-existing policy, `policy_arn` from tfstate/HCL) → `spec.policies: [<arn>]`.
+- Policy CR is a sibling in the same RGD → `spec.policies: ["${<policyId>.status.ackResourceMetadata.arn}"]`.
+  The sibling-status reference gives kro an explicit ordering edge (Role is created after the Policy has an ARN).
+  ```yaml
+  policies:
+    - ${appPolicy.status.ackResourceMetadata.arn}
+  ```
+- Alternative (valid field, not the default here): `policyRefs` with `from.name` set to the Policy CR's
+  `metadata.name`. With a literal name kro sees no edge and ACK resolves the reference asynchronously; use
+  `name: ${appPolicy.metadata.name}` if you want a kro edge as well.
   ```yaml
   policyRefs:
     - from:
-        name: "${schema.spec.appName}-my-policy"  # metadata.name of the Policy CR
+        name: ${appPolicy.metadata.name}
   ```
-- This creates the correct dependency: the Role waits for the Policy to be created, then ACK attaches it
+- **Decision procedure (assumption, see CHANGELOG):** default to `spec.policies` for both literal ARNs and
+  sibling Policies; use `policyRefs` only when the operator asks for it. Always list the binding under
+  decisions.json `needs_attention`, because neither variant has been verified on a cluster here. (An earlier
+  claim that CEL in `spec.policies` "may not resolve because kro renders templates at creation time" is
+  unsourced and unverified.)
+- This is the single statement of the binding rule in this file; the Pattern 3 table and the IAM Role
+  pitfall below point here.
+- Policy documents are copied verbatim from tfstate/HCL into `Policy.spec.policyDocument` (JSON string);
+  never author or widen them.
 
 ### EC2 (ec2.services.k8s.aws/v1alpha1)
 
@@ -120,7 +138,9 @@ Use this table as a **starting point** to map it to the ACK apiVersion, Kind, an
 
 **Notes:**
 - `aws_route` is NOT a separate CRD — routes are part of RouteTable spec
-- Security group rules (`aws_security_group_rule`) are part of SecurityGroup spec (`ingressRules`/`egressRules`)
+- Security group rules (`aws_security_group_rule`) are part of SecurityGroup spec (`ingressRules`/`egressRules`; item shape in `references/offline-crd-snapshot.json`)
+- `aws_route_table_association` (subnet) folds into `Subnet.spec.routeTables[]` / `routeTableRefs[]`; on upstream main RouteTable has no `spec.associations` (status only)
+- `aws_internet_gateway` attaches with `InternetGateway.spec.vpc` / `vpcRef` — the field is `vpc`, not `vpcID`; `aws_nat_gateway` uses `allocationID`/`allocationRef` and `subnetID`/`subnetRef`
 
 ### API Gateway v1 (apigateway.services.k8s.aws/v1alpha1)
 
@@ -267,12 +287,22 @@ Use this table as a **starting point** to map it to the ACK apiVersion, Kind, an
 | `aws_cloudfront_distribution` | `Distribution` | `distributionID` | `attributes.id` |
 | `aws_cloudfront_cache_policy` | `CachePolicy` | `cachePolicyID` | `attributes.id` |
 | `aws_cloudfront_function` | `Function` | `functionName` | `attributes.name` |
+| `aws_cloudfront_origin_access_control` | `OriginAccessControl` (**verify**: Kind not read from a CRD here) | verify | `attributes.id` |
+
+### ACM (acm.services.k8s.aws/v1alpha1)
+
+| TF Resource Type | ACK Kind | Adoption Field | TF State Attribute for Lookup |
+|-----------------|----------|----------------|-------------------------------|
+| `aws_acm_certificate` | `Certificate` (**verify** Kind, fields and adoption key against the installed CRD) | verify | `attributes.arn` |
+| `aws_acm_certificate_validation` | none expected — a Terraform wait construct; classify unsupported with reason unless a Kind is installed | — | — |
+
 
 ### Secrets Manager (secretsmanager.services.k8s.aws/v1alpha1)
 
 | TF Resource Type | ACK Kind | Adoption Field | TF State Attribute for Lookup |
 |-----------------|----------|----------------|-------------------------------|
 | `aws_secretsmanager_secret` | `Secret` | `{"name": "<secret-name>", "id": "<secret-arn>"}` — **BOTH required** | `attributes.name` + `attributes.id` |
+| `aws_secretsmanager_secret_version` | — (folds into parent `Secret`) | — | `Secret.spec.secretString` on upstream main: a SecretKeyReference `{name, namespace, key}` (`key` required) pointing at a Kubernetes Secret, never an inline string [cite: https://raw.githubusercontent.com/aws-controllers-k8s/secretsmanager-controller/main/helm/crds/secretsmanager.services.k8s.aws_secrets.yaml]. Confirm on the installed CRD (older controllers may differ). Never write the secret value into any generated file. |
 
 **⚠️ Adoption note:** The secretsmanager-controller `PopulateResourceFromAnnotation` requires BOTH `name` and `id` (the full ARN including suffix, e.g. `arn:aws:secretsmanager:us-west-2:123:secret:my-secret-AbCdEf`). Using only `{"name": "..."}` produces `ACK.Terminal: required field missing: id`. Verified against `secretsmanager-controller/pkg/resource/secret/resource.go`.
 
@@ -285,6 +315,28 @@ Use this table as a **starting point** to map it to the ACK apiVersion, Kind, an
 | `aws_route53_zone` | `HostedZone` | `hostedZoneID` | `attributes.zone_id` |
 | `aws_route53_record` | `RecordSet` | N/A | Complex — zone + name + type |
 
+## Known CRD Plurals (offline fallback)
+
+With a reachable cluster, plurals come only from `cluster.ack_crds[].plural`. Offline (empty
+`ack_crds`), a plural from this table — or the conventional lowercase plural of the Kind — may be
+used in MIGRATION-NOTES §2/§7 and CRD names, marked unverified and listed in §8 with
+`kubectl get crd | grep services.k8s.aws`. Rows marked CRD-read come from the upstream `helm/crds`
+file names; the others are conventional.
+
+| Kind | CRD name | Source |
+|---|---|---|
+| lambda `Function` | `functions.lambda.services.k8s.aws` | CRD-read |
+| lambda `EventSourceMapping` | `eventsourcemappings.lambda.services.k8s.aws` | CRD-read |
+| sqs `Queue` | `queues.sqs.services.k8s.aws` | CRD-read |
+| sns `Topic` | `topics.sns.services.k8s.aws` | CRD-read |
+| secretsmanager `Secret` | `secrets.secretsmanager.services.k8s.aws` | CRD-read |
+| s3 `Bucket` | `buckets.s3.services.k8s.aws` | CRD-read (file cited in the tag table) |
+| iam `Role` / `Policy` | `roles.iam.services.k8s.aws` / `policies.iam.services.k8s.aws` | Role CRD-read; Policy conventional |
+| rds `DBInstance` / `DBSubnetGroup` | `dbinstances.rds.services.k8s.aws` / `dbsubnetgroups.rds.services.k8s.aws` | conventional |
+| eks `PodIdentityAssociation` | `podidentityassociations.eks.services.k8s.aws` | conventional |
+| ec2 `VPC` / `Subnet` / `NATGateway` / `RouteTable` / `SecurityGroup` / `InternetGateway` | `vpcs.ec2…` / `subnets.ec2…` / `natgateways.ec2…` / `routetables.ec2…` / `securitygroups.ec2…` / `internetgateways.ec2…` (`.services.k8s.aws`) | CRD-read |
+| sns `Subscription`, dynamodb `Table`, kms `Key`/`Alias` | `subscriptions.sns…`, `tables.dynamodb…`, `keys.kms…`, `aliases.kms…` | conventional |
+
 ## Resources WITHOUT ACK Equivalent (Skip in Migration)
 
 > ⚠️ **This list is a snapshot.** Before classifying ANY resource as "no ACK equivalent", the agent MUST web-search to confirm. Controllers and CRDs are added frequently.
@@ -295,7 +347,7 @@ Use this table as a **starting point** to map it to the ACK apiVersion, Kind, an
 | `aws_security_group_rule` | Merged into SecurityGroup | Include in SG `ingressRules`/`egressRules` |
 | `aws_route` | Merged into RouteTable | Include in RT `routes` |
 | `aws_s3_bucket_versioning` | Merged into Bucket | Include in Bucket `versioning` |
-| `aws_s3_bucket_encryption` | Merged into Bucket | Include in Bucket `encryption` |
+| `aws_s3_bucket_encryption` / `aws_s3_bucket_server_side_encryption_configuration` | Merged into Bucket | Include in Bucket `encryption.rules[]` (`applyServerSideEncryptionByDefault.{sseAlgorithm,kmsMasterKeyID}`, `bucketKeyEnabled`) |
 | `aws_s3_bucket_lifecycle_configuration` | Merged into Bucket | Include in Bucket `lifecycle` |
 | `aws_s3_bucket_policy` | Merged into Bucket | Include in Bucket `policy` |
 | `aws_lambda_permission` | No dedicated CRD | **Use Integration `credentials` field** — create an IAM role trusted by `apigateway.amazonaws.com` with `lambda:InvokeFunction` and set it as `spec.credentials` on the Integration. See `ack/creation/creation-patterns.md` for the full pattern. |
@@ -362,12 +414,12 @@ All identity-based permissions use the ACK IAM controller:
 
 | TF Resource | ACK Resource | Binding |
 |-------------|--------------|---------|
-| `aws_iam_role` | `Role` | `spec.policyRefs` (cross-resource ref) |
+| `aws_iam_role` | `Role` | `spec.policies` (ARNs; sibling Policy via `${<policyId>.status.ackResourceMetadata.arn}`), or `spec.policyRefs` as an alternative |
 | `aws_iam_policy` | `Policy` | `spec.policyDocument` |
-| `aws_iam_role_policy_attachment` | N/A (merged) | `Role.spec.policyRefs` |
+| `aws_iam_role_policy_attachment` | N/A (merged) | `Role.spec.policies` |
 | `aws_iam_role_policy` (inline) | N/A (merged) | `Role.spec.inlinePolicies` |
 
-**Key rule for KRO RGDs:** Always use `policyRefs` (not `policies`) to bind policies to roles — ACK resolves the reference asynchronously and handles ordering correctly.
+**Binding rule for KRO RGDs:** see the IAM section above (default `spec.policies`; flag under `needs_attention`).
 
 ---
 
@@ -396,8 +448,7 @@ The IAM Role CRD spec fields are:
 - `permissionsBoundary` (string)
 - `tags` ([]object — `[{key, value}]` format)
 
-**In KRO RGDs:** Use `policyRefs` (not `policies`) when the Policy is also managed
-in the same RGD — ACK resolves the reference asynchronously.
+**In KRO RGDs:** binding rule in the IAM section above.
 
 ### Tags Format: Varies Per Service (NOT Consistent!)
 
@@ -410,9 +461,17 @@ in the same RGD — ACK resolves the reference asynchronously.
 | `eks.services.k8s.aws` (Cluster) | `map[string]string` (object) | `{Key: "Value"}` |
 | `eks.services.k8s.aws` (PodIdentityAssociation) | `map[string]string` (object) | `{Key: "Value"}` |
 | `sqs.services.k8s.aws` (Queue) | `map[string]string` (object) | `{Key: "Value"}` |
-| `s3.services.k8s.aws` (Bucket) | `[]object` (array) | `[{key: "K", value: "V"}]` |
+| `s3.services.k8s.aws` (Bucket) | no `spec.tags`; uses `spec.tagging.tagSet` (`[]object`) | `tagging: {tagSet: [{key: "K", value: "V"}]}` [cite: https://raw.githubusercontent.com/aws-controllers-k8s/s3-controller/main/helm/crds/s3.services.k8s.aws_buckets.yaml] |
 | `rds.services.k8s.aws` (DBInstance) | `[]object` (array) | `[{key: "K", value: "V"}]` |
-| `lambda.services.k8s.aws` (Function) | `map[string]string` (object) | `{Key: "Value"}` |
+| `lambda.services.k8s.aws` (Function, EventSourceMapping) | `map[string]string` (object) | `{Key: "Value"}` [cite: https://raw.githubusercontent.com/aws-controllers-k8s/lambda-controller/main/helm/crds/lambda.services.k8s.aws_functions.yaml] |
+| `secretsmanager.services.k8s.aws` (Secret) | `[]object` (array) | `[{key: "K", value: "V"}]` [cite: https://raw.githubusercontent.com/aws-controllers-k8s/secretsmanager-controller/main/helm/crds/secretsmanager.services.k8s.aws_secrets.yaml] |
+| `sns.services.k8s.aws` (Topic) | `[]object` (array of `{key, value}`) | `[{key: "K", value: "V"}]` [cite: https://raw.githubusercontent.com/aws-controllers-k8s/sns-controller/main/helm/crds/sns.services.k8s.aws_topics.yaml] |
+| `ec2.services.k8s.aws` (VPC, Subnet, NATGateway, RouteTable, SecurityGroup, InternetGateway, ElasticIPAddress) | `[]object` (array of `{key, value}`) | `[{key: "K", value: "V"}]` [cite: https://raw.githubusercontent.com/aws-controllers-k8s/ec2-controller/main/helm/crds/ec2.services.k8s.aws_vpcs.yaml] |
+| `rds.services.k8s.aws` (DBSubnetGroup) | `[]object` (array of `{key, value}`) | `[{key: "K", value: "V"}]` [cite: https://raw.githubusercontent.com/aws-controllers-k8s/rds-controller/main/helm/crds/rds.services.k8s.aws_dbsubnetgroups.yaml] |
+| `cloudwatchlogs.services.k8s.aws` (LogGroup) | `map[string]string` (object) | `{Key: "Value"}` [cite: https://raw.githubusercontent.com/aws-controllers-k8s/cloudwatchlogs-controller/main/helm/crds/cloudwatchlogs.services.k8s.aws_loggroups.yaml] |
+
+**Map-typed Terraform tags → list-typed ACK tags:** see `references/kro/creation/hcl-to-rgd.md` § HCL function → CEL.
+The per-Kind offline field snapshot (`references/offline-crd-snapshot.json`) records the tag type per Kind it covers.
 
 **Rule:** ALWAYS check the CRD schema for `spec.tags` type BEFORE generating. The wrong format causes KRO to reject the RGD at apply time with:
 - Array when map expected: `"expected object type for path spec.tags, got array"`
@@ -420,9 +479,14 @@ in the same RGD — ACK resolves the reference asynchronously.
 
 ### SimpleSchema Array Defaults in KRO
 
-KRO's SimpleSchema does NOT support inline array defaults like `"[]string" | default=["a","b"]`. This causes YAML parse errors. Workarounds:
-- Use plain string fields with hardcoded values in templates
-- Or define without default and make them required inputs
+The YAML parse error seen with `"[]string" | default=["a","b"]` comes from quoting the type token
+inside a marker value, not from kro. Write one outer quote pair with a bare type token:
+`availabilityZones: "[]string | default=[\"a\",\"b\"] description=\"...\""`
+(`references/kro/rgd-reference.md` § Types). Whether kro accepts inline array defaults was not
+verified on a cluster here; list such defaults under `needs_attention`. If a default is rejected,
+fall back to:
+- plain string fields with hardcoded values in templates, or
+- no default, making the field a required input.
 
 ### EventSourceMapping: `eventSourceRef` and `queueRefs` DON'T Reference SQS Queues
 

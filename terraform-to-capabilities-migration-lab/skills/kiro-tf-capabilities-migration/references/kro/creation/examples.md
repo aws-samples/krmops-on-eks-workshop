@@ -89,9 +89,6 @@ resource "aws_iam_policy" "bucket_write" {
 
 ```yaml
 # Generated for kro kro.run/v1alpha1 (target controller image: kro 0.9.2)
-# VERIFY against your installed kro version: forEach binding form, omit() feature gate.
-# Detect with: kubectl get deployment -n kro kro-controller-manager \
-#   -o jsonpath='{.spec.template.spec.containers[*].image}'
 apiVersion: kro.run/v1alpha1
 kind: ResourceGraphDefinition
 metadata:
@@ -185,9 +182,6 @@ conditional read-only policy (only created when `enableReadPolicy` is true).
 
 ```yaml
 # Generated for kro kro.run/v1alpha1 (target controller image: kro 0.9.2)
-# VERIFY against your installed kro version: forEach binding form, omit() feature gate.
-# Detect with: kubectl get deployment -n kro kro-controller-manager \
-#   -o jsonpath='{.spec.template.spec.containers[*].image}'
 apiVersion: kro.run/v1alpha1
 kind: ResourceGraphDefinition
 metadata:

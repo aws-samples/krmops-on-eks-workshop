@@ -1,48 +1,85 @@
 # MIGRATION-NOTES.md skeleton
 
-Hand this file's **path** to the Phase B notes agent. It fixes the document's SHAPE so the
-agent spends its tokens only on judgement, never on boilerplate or on trimming an overlong
-draft back down.
+Copy this skeleton when writing `MIGRATION-NOTES.md`. It fixes the document's shape so the
+authored content is only judgement (permission gaps, cross-boundary dependencies, limitations),
+never boilerplate.
 
-Why it exists: on the reference run the notes agent authored a 12.3 KB draft, then trimmed it
-twice to land at 9.7 KB against a 4–7 KB brief — ~17.4 KB emitted for a 9.7 KB file (~1.8×
-waste), 199s, 20 tool uses, and it became the long pole of the whole authoring fan-out.
-Re-editing a just-written file is the same latency defect the skill already forbids for YAML.
+**What belongs where — author each decision once:**
 
-**Rules for the agent:**
+| Artifact | Sole responsibility | Must NOT contain |
+|---|---|---|
+| `decisions.json` → `report.html` | phase-by-phase decision record, needs-attention items, operator responses | operator runbook commands, developer usage instructions |
+| `MIGRATION-NOTES.md` | operator-actionable content: apply order, verification, controllers, IAM/RBAC alerts, unsupported attributes/resources, rollback, validation limitations. On the Create_Path it is also the developer contract for the published abstraction (what each schema field means, which fields are create-time-only) | a re-narration of Phase 1–4 decisions — link `report.html` instead |
+| Chat Phase_Checkpoint summary | the pause itself | — |
 
-1. Copy the structure below verbatim. Seven sections, in this order, with these headings.
-   Sections do not get added, dropped, renumbered, or reordered — even when a section is
-   nearly empty for the stack at hand (say so in one line instead).
-2. Replace every `<FILL: …>` marker. Each marker states what is wanted AND its byte budget.
-   Treat the budget as a ceiling, not a target.
-3. Text outside the markers is boilerplate — reproduce it, do not rewrite it or "improve" it.
-4. **Write the file ONCE.** Decide each section's content before the first `Write`. If you
-   find yourself editing it down afterwards, the budgets were ignored.
-5. **Budget what you AUTHOR, not the finished file: ≤5 KB of `<FILL:>` content.** The
-   skeleton's own boilerplate is ~4.6 KB and is reproduced verbatim, so a correct file lands
-   around **9–10 KB total** on a 5-service stack. That total is NOT a defect and is NOT
-   something to trim toward — measured, the floor is ~9.4 KB. **Never delete boilerplate to
-   hit a size number** (rule 3 forbids it, and an earlier version of this file wrongly stated
-   a 4–7 KB total, which is arithmetically unreachable).
-   The signal that narrative leaked in from `report.html` is **authored content over ~6 KB**,
-   or any section exceeding its own marker budget — not the file total.
-   Stacks with more services push the total up legitimately (section 4 gains a row and
-   section 3 a clause per service); that is expected.
-6. Never restate the Phase 1–4 decision record — that is `decisions.json` → `report.html`'s
-   sole job. Cross-reference it with the one-line blockquote in the header.
+**Rules:**
 
-**Generality.** This skeleton is stack-independent. Section 3 scales with however many ACK
-services the migration touches; section 4's table takes one row per service; section 6 grows
-or shrinks with what had no ACK equivalent. On a stack where a whole service has no controller
-(e.g. no `redshift` or `lakeformation` controller exists), section 6 is the most important
-section in the document and the cross-boundary warning in 6c is mandatory — see the note there.
+1. Copy the structure below verbatim (the content between the four-backtick fences, not the
+   fences themselves). **Eight sections**, in this order, with these headings. Sections are not
+   added, dropped, renumbered or reordered — when a section is nearly empty for the stack at
+   hand, say so in one line. MIGRATION-NOTES.md ends after §8; the AUTHOR NOTES are not copied.
+2. Replace every `<FILL: …>` marker. Markers marked `[adopt]` / `[create]` apply to that path
+   only; for `--mode both`, write one notes file with both variants labelled. Each marker
+   states what is wanted and a byte ceiling (a ceiling, not a target).
+3. Text outside the markers is boilerplate — reproduce it, do not rewrite it. Never delete
+   boilerplate to hit a size number.
+4. Decide each section's content before writing; the authored (`<FILL:>`) content should stay
+   around ≤ 5–6 KB. Authored content well beyond that, or a section over its own ceiling,
+   means the phase narrative leaked in.
+5. Never print secret values or tfstate contents in the notes.
+6. **Several RGDs** (multi-module stack, or one module split along logical units): write ONE
+   MIGRATION-NOTES.md. §1 gives one combined cross-RGD apply order (producer RGDs first, with
+   the producer-status jsonpath each consumer instance needs — `references/rgd-contracts.md`
+   § Multi-module and multi-RGD stacks); on the Create_Path add one "Developer contract" block
+   per RGD; §2–§5 are the union of Kinds, controllers, permissions and RBAC groups across RGDs;
+   §6–§8 list items per RGD where they differ. Per-RGD notes files are not forbidden, but the
+   single file is the default.
+
+**Verify after writing** (code fences balanced — an odd count means a fence was left open):
+```bash
+test $(( $(grep -c '^```' <out>/MIGRATION-NOTES.md) % 2 )) -eq 0 || echo 'FAIL: unbalanced code fence'
+grep -c '<FILL' <out>/MIGRATION-NOTES.md   # expect 0
+```
+
+**Generality.** The skeleton is stack-independent. Section 3 scales with the number of ACK
+services; section 4 takes one row per service; section 6 grows with what had no ACK
+equivalent. When a whole service has no controller (e.g. no `redshift` or `lakeformation`
+controller), section 6 is the most important section and the cross-boundary warning is
+mandatory.
+
+---
+
+## AUTHOR NOTES — not copied into output
+
+### Budget summary
+
+| Section | Authored budget |
+|---|---|
+| Header | ~200 B |
+| 1 Apply order | ~400 B |
+| 1 Developer contract [create] | ~1.2 KB |
+| 2 Validation | ~400 B + the `$K` list |
+| 3 Controllers | ~100 B per service |
+| 4 Permissions | ~300 B per service row + ~500 B prose |
+| 5 KRO RBAC | ~250 B |
+| 6 Unsupported | ~2.1 KB (the judgement-heavy section) |
+| 7 Rollback | ~650 B |
+| 8 Validation limitations | one line, or ~800 B plus any candidate field lists |
+
+Budgets apply only to `<FILL:>` content; reproduced boilerplate (~5 KB) is fixed text, so a
+correct file lands around 9–11 KB on a 5-service stack. Check content against the per-marker
+ceilings, never against the file size.
+
+**One duplication is deliberate.** The `<plural>.<group>` list appears in both section 2 and
+section 7: the rollback block must stand alone in a fresh shell, because an operator pasting
+only that block would otherwise run `kubectl get` against an empty variable and wrongly
+conclude no CRs remain.
 
 ---
 
 ## The skeleton
 
-```markdown
+````markdown
 # Operator runbook — `<RGD-NAME>` (<Adopt_Path|Create_Path>)
 
 Context `<CTX>` · region `<REGION>` · namespace `<NS>` · account `<ACCT>`
@@ -77,17 +114,28 @@ kubectl --context <CTX> -n <NS> get <lowercase-kind> <instance-name> -w
 adopt: lookup resolves via adoption-fields and a wrong key fails silently as NotFound, so
 section 2 is mandatory. For create: resources are created fresh, so watch for partial graphs.>
 
+### Developer contract [create]
+
+<FILL: [create] only, <=1.2 KB, counted against THIS ceiling, not against Section 1. One table
+row per schema.spec field: `field | type/default | meaning (TF variable) | create-time-only?`.
+Then one line: changing a create-time-only field means deleting and recreating the instance.
+Omit this sub-block entirely on the Adopt_Path.>
+
 ---
 
-## 2. Post-adoption validation
+## 2. Post-apply validation
 
-<FILL: one sentence, <=200 B — the three conditions that must hold per CR. For adopt these are
-READY: True, a populated status.ackResourceMetadata.arn (proof the LIVE object was resolved,
-not created), and ACK.ResourceSynced: True.>
+<FILL: one sentence, <=200 B — the conditions that must hold per CR.
+[adopt] READY: True, a populated status.ackResourceMetadata.arn (proof the LIVE object was
+resolved, not created), and ACK.ResourceSynced: True.
+[create] READY: True, ARN populated after creation, ACK.ResourceSynced: True; the instance
+status fields (endpoints/ARNs) populated.>
 
 ```bash
-K=<comma-separated <plural>.<group> for every adopted Kind — take verbatim from
-  decisions.json -> adopted_resources[].{plural,group}; do NOT pluralize by hand>
+K=<comma-separated <plural>.<group> for every generated Kind — take verbatim from
+  migrate-set.json cluster.ack_crds[] or decisions.json adopted_resources[]; do NOT pluralize by hand.
+  Offline with both empty: use the Known CRD Plurals table in references/ack/aws-to-ack-mappings.md
+  and list the plurals as unverified in section 8>
 
 kubectl --context <CTX> -n <NS> get $K
 
@@ -97,7 +145,8 @@ kubectl --context <CTX> -n <NS> get $K \
 kubectl --context <CTX> -n <NS> get <lowercase-kind> <instance-name> -o yaml
 ```
 
-<FILL: one sentence, <=200 B — what an empty ARN column means and the first thing to recheck.>
+<FILL: one sentence, <=200 B — what an empty ARN column means and the first thing to recheck
+([adopt] the adoption-fields key; [create] IAM permissions / ACK.Recoverable message).>
 
 Diagnosis command for any CR not `READY: True`:
 
@@ -113,8 +162,8 @@ kubectl describe <kind> <name> | grep -A3 "ACK.Recoverable"
 ## 3. Required ACK controllers
 
 <FILL: one sentence naming every service and its Kinds, <=100 B per service. Derive the
-service set from decisions.json -> adopted_resources[].group (the part before
-.services.k8s.aws). All must be running before the instance, or the CRDs will not exist and
+service set from the generated CRs' apiVersion groups (the part before
+.services.k8s.aws; [adopt] decisions.json -> adopted_resources[].group). All must be running before the instance, or the CRDs will not exist and
 the RGD will not go Active.>
 
 ```bash
@@ -125,11 +174,12 @@ kubectl --context <CTX> get crd | grep -E '<pipe-joined plurals>' | grep service
 
 ## 4. Permissions — ALERT ONLY
 
-Adoption needs **read/describe** to resolve the live object, plus the normal **write/tag**
-actions once ACK manages it. No IAM policy JSON is generated here — the ACK capability role is
+[adopt] Adoption needs **read/describe** to resolve the live object, plus the normal
+**write/tag** actions once ACK manages it. [create] Creation needs **create/write/tag** plus
+read/describe for every service. Per-service actions: `references/ack/controller-permissions.md`. No IAM policy JSON is generated here — the ACK capability role is
 managed externally<FILL: <=120 B — if EKS managed capabilities, add that it is managed for you>.
 
-| Service | Read (to adopt) | Write/tag (ongoing) | AWS managed policy | Flag |
+| Service | Read/describe | Create/write/tag | AWS managed policy | Flag |
 |---|---|---|---|---|
 <FILL: ONE ROW PER SERVICE, <=300 B per row. This is judgement work and the reason this
 section is not scriptable: name the specific API actions, then state whether a common AWS
@@ -156,7 +206,7 @@ Two independent authorization layers, failing differently:
 
 KRO — not you — creates the ACK CRs while reconciling the RGD, so without RBAC on those API
 groups reconciliation stops before a single AWS call is attempted. The groups involved:
-<FILL: the distinct API groups, one line, from adopted_resources[].group>.
+<FILL: the distinct API groups, one line, from the generated CRs' apiVersion groups>.
 
 Grant it either way: an **EKS access entry** for the KRO controller role, or a scoped
 **ClusterRole + ClusterRoleBinding** over those groups.
@@ -187,11 +237,15 @@ have to do to let ACK manage it later. Write "None." if there are none.>
 
 ### Retained in Terraform (NOT migrated)
 
-<FILL: <=400 B — the excluded addresses grouped by reason, from decisions.json -> unsupported.
-One clause per reason, not per address.>
+<FILL: <=400 B — the excluded addresses grouped by reason, from decisions.json -> class_a and
+unsupported: Class A foundation ([adopt]), no ACK equivalent, TF-only pseudo-resources, and
+"out of scope: native Kubernetes (stays in Terraform/kubectl)" for kubernetes_*/helm_*
+resources. One clause per reason, listing the addresses compactly.>
 
 <FILL: ⚠️ MANDATORY WHENEVER ANYTHING WAS EXCLUDED — a blockquote, <=600 B, naming every
-CROSS-BOUNDARY DEPENDENCY: an adopted resource that still depends on something left behind.
+CROSS-BOUNDARY DEPENDENCY: a migrated resource that still depends on something left behind
+(e.g. a Pod Identity Association naming a ServiceAccount still created by Terraform's
+kubernetes provider, or a DB password still generated by random_password).
 This is the highest-value content in the document and exists nowhere in the input data — it
 cannot be derived, only reasoned about. Name the adopted resource, the retained object it
 needs, what breaks if that object is destroyed or renamed, and the fact that the CR may still
@@ -205,13 +259,18 @@ adopted resource is self-contained.>
 ## 7. Rollback
 
 **Terraform state is never modified by this migration.** `terraform.tfstate` remains a valid
-rollback backup, and after adoption Terraform and ACK **co-manage** the same live resources.
+rollback backup.
 
-<FILL: one sentence, <=300 B — why rollback is safe by construction, naming the two mechanisms
-actually used: deletion-policy retain on every CR, and whether ownerReferences was omitted.>
+<FILL: [adopt] one sentence, <=300 B — why rollback is safe by construction, naming the two
+mechanisms actually used: deletion-policy retain on every CR, and whether ownerReferences was
+omitted. After adoption Terraform and ACK co-manage the same live resources.
+[create] one sentence, <=300 B — rollback is DESTRUCTIVE: no deletion-policy retain is set, so
+deleting the instance deletes the AWS resources ACK created (including data in databases);
+snapshot or export first if the data matters.>
 
 ```bash
-# 1. Delete the instance (removes the ACK CRs; AWS resources survive)
+# 1. Delete the instance — [adopt] removes the ACK CRs, AWS resources survive (retain)
+#                           [create] removes the ACK CRs AND deletes the AWS resources
 kubectl --context <CTX> -n <NS> delete <lowercase-kind> <instance-name>
 
 # 2. Confirm no ACK CRs remain
@@ -223,36 +282,25 @@ kubectl --context <CTX> -n <NS> get $K
 kubectl --context <CTX> delete resourcegraphdefinition <RGD-NAME>
 ```
 
-> ⚠️ **Do not run `terraform apply` or `terraform destroy` against the adopted resources while
-> ACK is also managing them.** <FILL: <=350 B — the concrete failure: both controllers believe
-> they own the resource, giving drift flapping or, with destroy, deletion of live
-> infrastructure that ACK then reports as NotFound. End with the rule: one owner per resource.>
-```
+> ⚠️ **Do not run `terraform apply` or `terraform destroy` against resources ACK manages.**
+> <FILL: <=350 B — [adopt] both controllers believe they own the resource, giving drift flapping
+> or, with destroy, deletion of live infrastructure that ACK then reports as NotFound.
+> [create] the Terraform stack and the ACK-created copy are separate resources; name any
+> name collisions to avoid. End with the rule: one owner per resource.>
 
 ---
 
-## Budget summary
+## 8. Validation limitations
 
-| Section | Agent-authored budget |
-|---|---|
-| Header | ~200 B |
-| 1 Apply order | ~400 B |
-| 2 Validation | ~400 B + the `$K` list |
-| 3 Controllers | ~100 B per service |
-| 4 Permissions | ~300 B per service row + ~500 B prose |
-| 5 KRO RBAC | ~250 B |
-| 6 Unsupported | ~2.1 KB (the judgement-heavy section) |
-| 7 Rollback | ~650 B |
-
-Boilerplate reproduced from this skeleton does not count against the agent's thinking time —
-it is fixed text. The budgets above apply only to `<FILL:>` content.
-
-**Authored total: ~5 KB. Plus ~4.6 KB of reproduced boilerplate = ~9–10 KB on disk.** Verify
-against the per-marker ceilings above, never against the file size. Measured on the reference
-stack: 4.8 KB authored, 9.4 KB on disk, every marker inside its ceiling.
-
-**One known duplication is deliberate.** The 7-item `<plural>.<group>` list (~380 B) appears
-in both section 2 and section 7. Section 7's rollback block must stand alone in a fresh
-shell, so "reuse `$K` from section 2" is forbidden — an operator pasting only the rollback
-block would otherwise run `kubectl get` against an empty variable and conclude, wrongly, that
-no CRs remain. Pay the 380 B.
+<FILL: write "None — all validators ran against cluster <CTX>." ONLY when the environment
+preflight found kubectl and a reachable cluster and validate-all printed `VALIDATION MODE: full`. Otherwise, <=800 B plus candidate field lists, one
+bullet per gap: (a) inputs missing (e.g. no tfstate → Adopt_Path not run, no IDs invented);
+(b) each validator that did not run or ran degraded (server-side dry-run skipped, spec fields
+NOT verified against a live CRD, CRD inventory empty, CEL grammar compile skipped, report.html not rendered); (c) the fields
+written or omitted on contract snapshots only, Kinds whose fields came from the upstream CRD
+("upstream main, installed version may differ"), and for each Kind with no CRD source its
+candidate field list for the operator to verify and paste (may be non-functional until then);
+(d) untested kro behaviour relied on (references to `includeWhen`-gated resources, cycle-break
+ARNs); (e) the exact command(s) to re-run once a cluster
+is available, e.g. `python3 /tmp/tfmig/validate_all.py --output <out> --modes <mode> --contract <skill-root>/references/authoring-contract.json --crds /tmp/crds.json --context <CTX>` (procedure: the skill's references/validate-all.md).>
+````

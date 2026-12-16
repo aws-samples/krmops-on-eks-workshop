@@ -20,6 +20,7 @@ the context cost of loading content it will not use.
 | `adoption/examples.md` | Real adoption-mode RGD YAML examples + GitHub URL patterns | Adopt_Path only |
 | `creation/hcl-to-rgd.md` | HCL→RGD conversion: `variable`→`spec`, `output`→`status` CEL, `resource`→RGD template | Create_Path only |
 | `creation/examples.md` | Self-serve RGD example + matching instance example | Create_Path only |
+| `../rgd-contracts.md` | Adopt and Create RGD contract shapes, immutable-field rule, traceability labels, instance-file comment rule, sibling-reference wiring, resources/*.yaml quoting | Shared [S] — both paths, Phase 3–4 |
 
 Files marked **[S]** are shared — used by both the Adopt_Path and the Create_Path.
 

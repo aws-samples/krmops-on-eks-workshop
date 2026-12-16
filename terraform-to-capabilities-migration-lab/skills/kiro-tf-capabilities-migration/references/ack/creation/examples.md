@@ -4,8 +4,19 @@
 > They contain **NO adoption annotations** — the full resource spec is populated directly
 > from Terraform variable values.
 >
+> They are **rendered `resources/*.yaml`** — schema references already resolved to the
+> instance.yaml example values (`references/render-resources.md`). The RGD template holds the
+> same fields as CEL, e.g. `bucketName: "${schema.spec.appName}-data"` renders to
+> `bucketName: demo-data`. Examples supply field NAMES; values come from tfstate/HCL, and offline
+> a field name is written only via the evidence chain in `references/crd-field-enumeration.md`.
+>
 > For the rules governing these CRs, see [creation-patterns.md](./creation-patterns.md).
 > For Kind/apiVersion mappings, see [../aws-to-ack-mappings.md](../aws-to-ack-mappings.md).
+>
+> The `# var.x → spec.y` comments in the later examples explain the mapping to the reader. In
+> generated files put that mapping in the `rekoncile.io/tf-attributes` annotation instead and keep
+> comments within the budget (`authoring-contract.json` → `rgd_template_rules.comment_budget`), as
+> the S3 example below does.
 
 ## How These Differ from Adoption CRs
 
@@ -27,6 +38,14 @@ variable "bucket_name"       { type = string }
 variable "enable_versioning" { type = bool, default = true }
 variable "sse_algorithm"     { type = string, default = "AES256" }
 variable "environment"       { type = string }
+
+resource "aws_s3_bucket_public_access_block" "this" {
+  bucket                  = aws_s3_bucket.this.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
 ```
 
 **Generated ACK CR:**
@@ -36,31 +55,31 @@ apiVersion: s3.services.k8s.aws/v1alpha1
 kind: Bucket
 metadata:
   name: app-data-bucket
+  annotations:
+    rekoncile.io/from-tf-address: aws_s3_bucket.this
+    rekoncile.io/tf-attributes: '{"spec.name":"var.bucket_name","spec.versioning.status":"var.enable_versioning","spec.encryption.rules[0].applyServerSideEncryptionByDefault.sseAlgorithm":"var.sse_algorithm","spec.publicAccessBlock":"aws_s3_bucket_public_access_block.this","spec.tagging.tagSet[0].value":"var.environment"}'
 spec:
-  # var.bucket_name → spec.name
   name: app-data-bucket
-  # var.enable_versioning → spec.versioning.status
   versioning:
     status: Enabled
-  # var.sse_algorithm → spec.encryption.rules[].applyServerSideEncryptionByDefault.sseAlgorithm
   encryption:
     rules:
       - applyServerSideEncryptionByDefault:
           sseAlgorithm: AES256
-  # Best practice: block public access on new buckets
   publicAccessBlock:
     blockPublicACLs: true
     blockPublicPolicy: true
     ignorePublicACLs: true
     restrictPublicBuckets: true
-  # var.environment → spec.tagging.tagSet[].value
   tagging:
     tagSet:
       - key: Environment
         value: production
-      - key: ManagedBy
-        value: ACK
 ```
+`encryption.rules[]` is the Bucket CRD's field for `aws_s3_bucket_server_side_encryption_configuration`
+(`applyServerSideEncryptionByDefault.{sseAlgorithm,kmsMasterKeyID}`, `bucketKeyEnabled`); there is
+no `serverSideEncryptionConfiguration` field. `publicAccessBlock` is populated only because the HCL
+has an `aws_s3_bucket_public_access_block`; never add settings the Terraform does not declare.
 
 ---
 
